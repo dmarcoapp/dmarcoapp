@@ -551,7 +551,7 @@ collect_timezone() {
     known_timezone "$suggested" || suggested="$(host_timezone)"
     known_timezone "$suggested" || suggested=UTC
 
-    printf '\n%sThe dashboard shows dates and times in this time zone, and in UTC on hover.\nThey are stored in UTC either way.%s\n\n' "$C_DIM" "$C_RESET"
+    printf '\n%sThe dashboard shows dates and times in this time zone.%s\n\n' "$C_DIM" "$C_RESET"
     while true; do
         ask DISPLAY_TIMEZONE "Time zone, such as Europe/Budapest or UTC" "$suggested"
         known_timezone "$DISPLAY_TIMEZONE" && break

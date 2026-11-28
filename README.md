@@ -362,8 +362,7 @@ address, mailboxes, the API switches, API keys, and the webhook's domain and
 secret. Outgoing email is optional, and the page sends a test email to check it.
 
 The time zone only changes what the dashboard shows: dates and times appear in
-it, with the same moment in UTC on hover, and are stored in UTC either way.
-`docker compose exec php bin/console app:platform:timezone Europe/Budapest` sets
+it. `docker compose exec php bin/console app:platform:timezone Europe/Budapest` sets
 it from the server.
 
 Keep `APP_ENCRYPTION_KEY` with your backups. Without it, the stored passwords
