@@ -436,27 +436,28 @@ docker compose down               # stop, keeping all data
 
 ### Upgrading
 
-The installer keeps a copy of itself in the install directory. Run it with
-`upgrade`:
-
-```bash
-cd dmarco
-bash install.sh upgrade
-```
-
-It downloads the current installer and stack, continues with that installer,
-and takes the install through every step a newer version needs, without asking
-anything, because the answers are in `.env`. Database migrations run on start.
-Upgrade this way every time, even when a release seems to change only the
-images: whatever else a release needs is in the installer, and nowhere else.
-
-An install from before 0.6 has no copy of the installer yet. Run the one from
-GitHub there, which saves the copy for next time:
+Run the installer from GitHub in the install directory, in upgrade mode:
 
 ```bash
 cd dmarco
 DMARCO_UPGRADE=1 bash -c "$(curl -fsSL https://raw.githubusercontent.com/dmarcoapp/dmarcoapp/main/install.sh)"
 ```
+
+It always runs the current installer and stack, reuses the answers already in
+`.env`, and asks only when a release needs something `.env` does not hold.
+Database migrations run on start. Upgrade this way every time, even when a
+release seems to change only the images: whatever else a release needs is in
+the installer, and nowhere else.
+
+Until 1.0, upgrade one minor release at a time, such as 0.6 to 0.7 to 0.8,
+without skipping one. Any release can still bring breaking changes, and the
+installer keeps the steps of earlier releases, but carrying an install across
+several releases at once is best effort. The easiest way is to upgrade soon
+after each release comes out.
+
+The installer also keeps a copy of itself in the install directory, from 0.6
+on. `bash install.sh upgrade` there does the same as the command above: it
+fetches the current installer first and continues with that one.
 
 Pin `BACKEND_VERSION` and `DASHBOARD_VERSION` in `.env` to release tags if you
 would rather decide when new versions land. From 0.7 on, every minor release
