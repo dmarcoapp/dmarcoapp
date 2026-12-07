@@ -1559,8 +1559,9 @@ EOF
 
     cat <<EOF
 
-${C_DIM}Mailboxes, API keys, outgoing email, and two-factor authentication are on the
-dashboard: the first three on the Platform page, the last in your profile.
+${C_DIM}Mailboxes, API keys, outgoing email, AI assistants (MCP), and two-factor
+authentication are on the dashboard: the first four on the Platform page, the
+last in your profile.
 Full documentation: https://github.com/${REPO}${C_RESET}
 
 EOF
@@ -1638,7 +1639,10 @@ main() {
             # upgrade step here, breaking changes above all. Each step checks
             # what is on disk rather than a version number and does nothing
             # once applied, so an install of any age reaches the new version
-            # in one run, and a plain restart changes nothing.
+            # in one run, and a plain restart changes nothing. A release that
+            # changes only the Caddyfile, as 0.9 did for the OAuth metadata of
+            # the MCP endpoint, needs no step: main() downloads it, and
+            # recreate_changed_mounts restarts Caddy.
             load_existing_configuration
             prepare_upgrade
             drain_object_storage_queue

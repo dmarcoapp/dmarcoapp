@@ -30,7 +30,9 @@ volumes, authentication results, and the traffic you did not expect.
 Everything runs on your own machine, and no third-party service receives your
 reports. DMARCo does look up the IP addresses that send mail as you, at
 ipwho.is and the regional internet registries, to show who owns them and where
-they are. You can turn that off on the Platform page.
+they are. You can turn that off on the Platform page. An AI assistant you
+connect over [MCP](#ai-assistants-over-mcp) reads what it asks for, and so does
+the company that runs it.
 
 ```text
 mailbox you already have  --IMAP-->  DMARCo  ->  dashboard
@@ -48,6 +50,8 @@ mailbox you already have  --IMAP-->  DMARCo  ->  dashboard
   many mailboxes as you like
 - Optional report uploads through the API, with revocable keys
 - A blocklist for reporters you do not care about
+- Optional access for AI assistants such as Claude, over MCP, read only or
+  with changes allowed, by token or by connecting the app from its own settings
 - One account for you, with optional two-factor authentication by authenticator
   app
 - Optional email notifications: a weekly overview and sign-in alerts
@@ -382,6 +386,44 @@ docker compose exec php bin/console app:user:disable-two-factor  # lost the auth
 None of this needs outgoing mail. Two-factor authentication is off until you
 turn it on in your profile, with any authenticator app.
 
+### AI assistants over MCP
+
+DMARCo can answer AI assistants through the Model Context Protocol, at
+
+```text
+https://dmarc.example.com/api/v1/mcp
+```
+
+It is off until you turn it on, on the Platform page under AI Access. Each
+assistant gets one of two kinds of access:
+
+- Read only: domains, reports, senders, intake status, and the blocklist
+- Read and change: also checks domains, reads mailboxes now, and edits the
+  blocklist, but never deletes reports or changes settings
+
+Report emails are written by other mail systems, and text in them, such as an
+organization's name, reaches the assistant as it is. Give change access only to
+an assistant that asks before it acts.
+
+An assistant connects in one of two ways:
+
+- **Connecting the app.** In claude.ai, add the endpoint as a custom connector.
+  It opens DMARCo, where you sign in, choose the access, and allow it. Claude
+  Code does the same when you add the endpoint without a token. The app stays
+  connected while it uses DMARCo at least every 90 days, and the AI Access tab
+  lists it, where you can disconnect it.
+- **An MCP token.** Create one on the AI Access tab, and send it as a Bearer
+  token. With Claude Code:
+
+  ```bash
+  claude mcp add --transport http dmarco https://dmarc.example.com/api/v1/mcp \
+    --header "Authorization: Bearer <mcp token>"
+  ```
+
+claude.ai connects from Anthropic's servers, not from your browser, so DMARCo
+has to be reachable from the internet over HTTPS, with a publicly trusted
+certificate and an IPv4 address. Claude Code connects from your own machine.
+
 ### Behind a proxy or a tunnel
 
 If something in front of DMARCo already terminates TLS, an existing nginx or
@@ -419,6 +461,15 @@ that name through. Traefik and most tunnels do so without being asked, while
 nginx needs `proxy_set_header Host $host;`, because it otherwise sends the
 address of the upstream.
 
+Apps that connect to the [MCP endpoint](#ai-assistants-over-mcp) look up its
+sign-in addresses under `/.well-known/oauth-` at the root of the domain, so the
+proxy has to pass those paths to DMARCo instead of answering `/.well-known/`
+itself. Anything in front that keeps strangers out, such as an IP allowlist, a
+password prompt, or Cloudflare Access, has to let the app reach those paths,
+`/api/v1/mcp`, `/api/v1/oauth/register`, and `/api/v1/oauth/token`. The rest,
+the page where you allow the app included, can stay behind it, because your
+own browser opens it.
+
 With the mail gateway, port `25` still has to reach this server directly,
 because no HTTP proxy or tunnel carries SMTP.
 
@@ -449,7 +500,7 @@ Database migrations run on start. Upgrade this way every time, even when a
 release seems to change only the images: whatever else a release needs is in
 the installer, and nowhere else.
 
-Until 1.0, upgrade one minor release at a time, such as 0.6 to 0.7 to 0.8,
+Until 1.0, upgrade one minor release at a time, such as 0.7 to 0.8 to 0.9,
 without skipping one. Any release can still bring breaking changes, and the
 installer keeps the steps of earlier releases, but carrying an install across
 several releases at once is best effort. The easiest way is to upgrade soon
@@ -467,6 +518,22 @@ together, `0.7` and `0.8` do not. When the two pins are on different minor
 releases and one is 0.7 or later, the installer offers to raise the older one.
 It sets `MAIL_INBOUND_VERSION` to `0.4`, the mail gateway's last release, when
 it is `latest` or older.
+
+#### From 0.8
+
+Run the installer as above. Nothing in `.env` changes. It replaces the
+`Caddyfile`, which now passes the [MCP endpoint](#ai-assistants-over-mcp)'s
+sign-in addresses to the backend, and restarts Caddy. If you changed the
+`Caddyfile` yourself, make the change again. MCP stays off until you turn it
+on.
+
+The blocklist now has two lists, senders and domains. Every entry without an
+`@` becomes a domain entry: it drops the reports about a matching domain,
+whoever sends them, and no longer matches the address a report email comes
+from. In 0.8 such an entry could only match a sender through a wildcard, as
+`*example.com` matched `noreply@example.com`. After the upgrade, look through
+the Domains tab of the Blocklist page, and block any sender you still want
+blocked again under Senders, with an `@`, such as `*@example.com`.
 
 #### From 0.7
 

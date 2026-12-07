@@ -34,6 +34,16 @@
 		X-Frame-Options "DENY"
 	}
 
+	# AI assistants that connect to the MCP endpoint with OAuth look for its
+	# metadata at the root of the domain (RFC 8414, RFC 9728). The backend
+	# answers, and the prefix tells it that its own addresses start with /api.
+	handle /.well-known/oauth-* {
+		reverse_proxy php:80 {
+			header_up X-Forwarded-Prefix /api
+			header_up X-Forwarded-Proto {$APP_SCHEME:https}
+		}
+	}
+
 	handle_path /api/* {
 		reverse_proxy php:80 {
 			header_up X-Forwarded-Prefix /api
