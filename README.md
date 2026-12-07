@@ -30,9 +30,10 @@ volumes, authentication results, and the traffic you did not expect.
 Everything runs on your own machine, and no third-party service receives your
 reports. DMARCo does look up the IP addresses that send mail as you, at
 ipwho.is and the regional internet registries, to show who owns them and where
-they are. You can turn that off on the Platform page. An AI assistant you
-connect over [MCP](#ai-assistants-over-mcp) reads what it asks for, and so does
-the company that runs it.
+they are, and asks GitHub once a day for the latest release, to tell you when
+there is a newer one. You can turn both off on the Platform page. An AI
+assistant you connect over [MCP](#ai-assistants-over-mcp) reads what it asks
+for, and so does the company that runs it.
 
 ```text
 mailbox you already have  --IMAP-->  DMARCo  ->  dashboard
@@ -365,10 +366,10 @@ Postfix reads the file at startup, so restart it after a renewal.
 | `MAIL_INBOUND_VERSION` | The mail gateway's image tag, `0.4`, its last release |
 
 Everything else is on the dashboard's Platform page and kept in the database:
-report retention, IP lookups, the time zone, outgoing email and its sender
-address, mailboxes, the API switches, API keys, the webhook's domain and
-secret, and notification channels. Outgoing email is optional, and the page
-sends a test email to check it.
+report retention, IP lookups, the update check, the time zone, outgoing email
+and its sender address, mailboxes, the API switches, API keys, the webhook's
+domain and secret, and notification channels. Outgoing email is optional, and
+the page sends a test email to check it.
 
 The time zone only changes what the dashboard shows: dates and times appear in
 it. `docker compose exec php bin/console app:platform:timezone Europe/Budapest` sets
@@ -565,6 +566,10 @@ emails is there too, under Account Security.
 
 The Notifications page starts empty: notifications sent before the upgrade are
 not on it.
+
+The sidebar shows the version you run, and a link to these steps when a newer
+release is out. To know that, the backend asks GitHub for the latest release
+once a day. Switch it off on the Platform page, under General.
 
 #### From 0.8
 
