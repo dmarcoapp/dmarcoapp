@@ -54,7 +54,11 @@ mailbox you already have  --IMAP-->  DMARCo  ->  dashboard
   with changes allowed, by token or by connecting the app from its own settings
 - One account for you, with optional two-factor authentication by authenticator
   app
-- Optional email notifications: a weekly overview and sign-in alerts
+- Notifications on the dashboard, with a badge for new ones: a weekly overview,
+  a mailbox that cannot be read, and a domain gone from DNS, each also sent by
+  email, ntfy, Discord, or a webhook if you choose
+- Sign-in alerts from new addresses, password changes, and two-factor changes,
+  kept in view on the dashboard until you confirm them
 - Automatic deletion of reports past the retention window
 
 ## How it works
@@ -362,8 +366,9 @@ Postfix reads the file at startup, so restart it after a renewal.
 
 Everything else is on the dashboard's Platform page and kept in the database:
 report retention, IP lookups, the time zone, outgoing email and its sender
-address, mailboxes, the API switches, API keys, and the webhook's domain and
-secret. Outgoing email is optional, and the page sends a test email to check it.
+address, mailboxes, the API switches, API keys, the webhook's domain and
+secret, and notification channels. Outgoing email is optional, and the page
+sends a test email to check it.
 
 The time zone only changes what the dashboard shows: dates and times appear in
 it. `docker compose exec php bin/console app:platform:timezone Europe/Budapest` sets
@@ -423,6 +428,35 @@ An assistant connects in one of two ways:
 claude.ai connects from Anthropic's servers, not from your browser, so DMARCo
 has to be reachable from the internet over HTTPS, with a publicly trusted
 certificate and an IPv4 address. Claude Code connects from your own machine.
+
+### Notifications
+
+Every notification is kept on the dashboard's Notifications page for a year, and
+the bell at the top shows how many you have not seen. Channels also send them
+on. Add them on the Platform page under Notifications, and tick which kinds go
+to each:
+
+- Email, to your account's address or another one, once outgoing email is set
+  up
+- [ntfy](https://ntfy.sh), for push notifications on your phone, from ntfy.sh
+  or your own ntfy server. Anyone who knows a topic's name on ntfy.sh can read
+  it, so use a name nobody would guess, as the dashboard suggests, or a topic
+  that needs a token or a password
+- Discord, with a webhook URL from a channel's Integrations settings
+- A webhook of your own. The
+  [backend's README](https://github.com/dmarcoapp/backend#notifications)
+  describes what it receives and how to check its signature
+
+Send Test on a channel shows whether it works. A channel that fails says why,
+and the Notifications page shows which channels got each notification.
+
+Sign-ins from a new address, password changes, and two-factor changes never go
+to a channel, because a channel may be shared. They are emailed to your
+account's address when outgoing email is set up, and the dashboard shows them
+at the top until you confirm them. Without outgoing email, you see them at the
+latest the next time you sign in. A sign-in from a new address can only be
+confirmed from a device that was signed in before it, so someone with your
+password cannot hide it from you.
 
 ### Behind a proxy or a tunnel
 
@@ -518,6 +552,19 @@ together, `0.7` and `0.8` do not. When the two pins are on different minor
 releases and one is 0.7 or later, the installer offers to raise the older one.
 It sets `MAIL_INBOUND_VERSION` to `0.4`, the mail gateway's last release, when
 it is `latest` or older.
+
+#### From 0.9
+
+Run the installer as above. Nothing in `.env` changes. Notifications get their
+own page, and channels. The weekly overview switch becomes an Email channel on
+the Platform page, under Notifications, which keeps sending the weekly overview
+if it was on. It also sends the new alerts, about a mailbox that cannot be read
+and a domain gone from DNS, once outgoing email is set up. Untick them there if
+you would rather only see them on the dashboard. The switch for sign-in alert
+emails is there too, under Account Security.
+
+The Notifications page starts empty: notifications sent before the upgrade are
+not on it.
 
 #### From 0.8
 
@@ -690,7 +737,10 @@ docker compose exec processor npm run replay-dead-letter
 
 **No notification emails arrive.** DMARCo sends mail only when outgoing email
 is set up on the Platform page. Send a test email from there, which shows the
-mail server's answer, and look for errors with `docker compose logs worker`.
+mail server's answer. Then check, under Notifications on the same page, that
+the Email channel is on and ticks the kind you expect. The Notifications page
+shows, for each notification, whether each channel got it, and
+`docker compose logs worker` has the rest.
 
 **The site does not load over HTTPS.** Caddy needs ports `80` and `443` free,
 and `APP_DOMAIN` has to resolve to this server before it can get a certificate.

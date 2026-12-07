@@ -601,7 +601,7 @@ collect_configuration() {
     [ -z "$INTAKE_GATEWAY" ] || collect_gateway
     collect_timezone
 
-    printf '\n%sOutgoing email for notifications, report retention, IP lookups, and the time\nzone are set on the Platform page of the dashboard once it runs.%s\n' "$C_DIM" "$C_RESET"
+    printf '\n%sOutgoing email, notification channels, report retention, IP lookups, and the\ntime zone are set on the Platform page of the dashboard once it runs.%s\n' "$C_DIM" "$C_RESET"
 
     APP_SCHEME="${APP_SCHEME:-https}"
     CORS_ALLOW_ORIGIN="${CORS_ALLOW_ORIGIN:-^${APP_SCHEME}://$(regex_escape "$APP_DOMAIN")$}"
