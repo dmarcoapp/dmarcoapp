@@ -257,9 +257,9 @@ check_requirements() {
 port_in_use() {
     local port="$1"
     if command -v ss > /dev/null 2>&1; then
-        ss -ltn 2> /dev/null | grep -qE "[:.]${port}[[:space:]]"
+        grep -qE "[:.]${port}[[:space:]]" <<< "$(ss -ltn 2> /dev/null)"
     elif command -v netstat > /dev/null 2>&1; then
-        netstat -ltn 2> /dev/null | grep -qE "[:.]${port}[[:space:]]"
+        grep -qE "[:.]${port}[[:space:]]" <<< "$(netstat -ltn 2> /dev/null)"
     else
         return 1
     fi
@@ -1037,8 +1037,7 @@ prepare_upgrade() {
 # without an .env can still land on the data of an earlier one.
 existing_data_volume() {
     local project="${COMPOSE_PROJECT_NAME:-dmarco}"
-    docker volume ls --quiet --filter "name=^${project}_database_data$" 2> /dev/null |
-        grep -q .
+    grep -q . <<< "$(docker volume ls --quiet --filter "name=^${project}_database_data$" 2> /dev/null)"
 }
 
 report_existing_data() {
