@@ -555,6 +555,21 @@ releases and one is 0.7 or later, the installer offers to raise the older one.
 It sets `MAIL_INBOUND_VERSION` to `0.4`, the mail gateway's last release, when
 it is `latest` or older.
 
+#### From 0.10
+
+Run the installer as above. Nothing in `.env` changes. On start, the backend
+recounts the DMARC, SPF, and DKIM compliance of the reports already stored, as
+the share of messages that align. Under `p=none` a report used to show 100%
+whatever it held, so expect lower, truer numbers for such domains.
+
+It also writes the domains of stored domains and reports in lower case, where
+that spelling is not already taken. From now on a report finds its domain
+whatever case the reporter writes it in.
+
+Records stored before the upgrade have no From domain, envelope sender, or
+override reason, and their sources no reverse DNS name or sending service:
+DMARCo did not keep these before 0.11.
+
 #### From 0.9
 
 Run the installer as above. Nothing in `.env` changes. Notifications get their
