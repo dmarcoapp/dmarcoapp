@@ -29,11 +29,12 @@ volumes, authentication results, and the traffic you did not expect.
 
 Everything runs on your own machine, and no third-party service receives your
 reports. DMARCo does look up the IP addresses that send mail as you, at
-ipwho.is and the regional internet registries, to show who owns them and where
-they are, and asks GitHub once a day for the latest release, to tell you when
-there is a newer one. You can turn both off on the Platform page. An AI
-assistant you connect over [MCP](#ai-assistants-over-mcp) reads what it asks
-for, and so does the company that runs it.
+ipwho.is, the regional internet registries, and in DNS, to show who owns them,
+where they are, and which sending service they belong to. It also asks GitHub
+once a day for the latest release, to tell you when there is a newer one. You
+can turn both off on the Platform page. An AI assistant you connect over
+[MCP](#ai-assistants-over-mcp) reads what it asks for, and so does the company
+that runs it.
 
 ```text
 mailbox you already have  --IMAP-->  DMARCo  ->  dashboard
