@@ -42,12 +42,24 @@ mailbox you already have  --IMAP-->  DMARCo  ->  dashboard
 
 ## What you get
 
-- A dashboard of report volume, pass rates, blocked threats, and the trend
-  behind each one
-- Top senders, top offenders, reporting organizations, and source countries
+- A dashboard that keeps aggregate, TLS, and failure reports apart, each with
+  its own numbers and the trend behind them, over 7, 14, 30, or 90 days
+- Mail that failed DMARC and was still delivered, mail receivers rejected or
+  quarantined, and every domain's policy and pass rate side by side
+- When each type of report last arrived, and a warning while a mailbox cannot
+  be read
+- Top senders, top failing sources, reporting organizations, and source
+  countries
 - Per-domain pages with the published DMARC record, a protection level, and
   DKIM and SPF alignment
 - Report browsing with filtering, sorting, record details, and the raw XML
+- SMTP TLS reports, which tell you whether other servers could deliver mail to
+  yours over TLS, and why not
+- DMARC failure reports, the single messages that failed, for the receivers
+  that send them
+- The aggregate, TLS, and failure reports a filter selects exported as CSV or
+  JSON, and the TLS and failure reports counted on the dashboard and in the
+  weekly overview
 - Reports read from the mailboxes they already arrive in, over IMAP, from as
   many mailboxes as you like
 - Optional report uploads through the API, with revocable keys
@@ -59,8 +71,9 @@ mailbox you already have  --IMAP-->  DMARCo  ->  dashboard
 - Notifications on the dashboard, with a badge for new ones: a weekly overview,
   a mailbox that cannot be read, and a domain gone from DNS, each also sent by
   email, ntfy, Discord, or a webhook if you choose
-- Sign-in alerts from new addresses, password changes, and two-factor changes,
-  kept in view on the dashboard until you confirm them
+- Alerts about sign-ins from new addresses, password changes, and two-factor
+  changes, on the dashboard and by email
+- Optional Prometheus metrics, behind a token
 - Automatic deletion of reports past the retention window
 
 ## How it works
@@ -194,6 +207,34 @@ the same registered domain, such as watching `example.com` with reports going to
 address has to be on a domain you can add records to: reports for your domains
 cannot go to an address at a mail provider's domain.
 
+### SMTP TLS reports
+
+Servers that send mail to your domain can also report whether they managed to
+do it over TLS, and why not when they did not. Ask for these reports with a
+TXT record that points at the same mailbox:
+
+```text
+_smtp._tls.example.com.  TXT  "v=TLSRPTv1; rua=mailto:dmarc@example.com"
+```
+
+They are of most use with MTA-STS or DANE, which tell senders that your mail
+server must be reached over TLS. DMARCo shows them on the TLS Reports page.
+
+### Failure reports
+
+A `ruf` address in the DMARC record asks receivers for a report on each message
+that fails DMARC, as it fails:
+
+```text
+_dmarc.example.com.  TXT  "v=DMARC1; p=none; rua=mailto:dmarc@example.com; ruf=mailto:dmarc@example.com"
+```
+
+Not every receiver sends them. Those that do may include the message itself,
+so a failure report can hold personal data. DMARCo keeps each one whole on the
+Failure Reports page, and deletes it with the other reports when the retention
+window runs out. A `ruf` address on another domain needs the same
+[`_report._dmarc` record](#the-_report_dmarc-record) as a `rua` address.
+
 ## Report intake
 
 Mailboxes, API keys, and the mail gateway's settings are on the dashboard's
@@ -209,10 +250,11 @@ the provider offers one. DMARCo stores the password encrypted with
 - It connects with TLS or STARTTLS only, and checks the server's certificate.
 - It reads every 15 minutes by default. The first read goes back 30 days.
 - It fetches messages without marking them read, and leaves every message
-  without a report attached as it was.
-- Once a report is stored, its email is marked read, moved to another folder,
-  marked deleted, or left alone, as you choose. DMARCo never expunges.
-- At most 100 messages per read, none over 10 MB, one report attachment each.
+  that is not a report as it was.
+- Every report attached to a message is read. Once they are all stored, the
+  email is marked read, moved to another folder, marked deleted, or left alone,
+  as you choose. DMARCo never expunges.
+- At most 100 messages per read, none over 10 MB.
 - After five failed reads in a row, the mailbox is tried hourly until a read
   works again.
 
@@ -228,8 +270,8 @@ docker compose exec php bin/console app:intake:mailbox:poll <name>
 ### Upload endpoint
 
 On the Platform page, under Report Intake, switch on the API and its upload
-endpoint, create a key, and send each report file, as XML or the gzip or zip it
-came in, up to 10 MB:
+endpoint, create a key, and send each report file, as XML, the JSON of an SMTP
+TLS report, or the gzip or zip it came in, up to 10 MB:
 
 ```bash
 curl --fail -X POST \
@@ -455,10 +497,39 @@ and the Notifications page shows which channels got each notification.
 Sign-ins from a new address, password changes, and two-factor changes never go
 to a channel, because a channel may be shared. They are emailed to your
 account's address when outgoing email is set up, and the dashboard shows them
-at the top until you confirm them. Without outgoing email, you see them at the
-latest the next time you sign in. A sign-in from a new address can only be
-confirmed from a device that was signed in before it, so someone with your
-password cannot hide it from you.
+too. Without outgoing email, you see them at the latest the next time you sign
+in. There is nothing to confirm: if one was not you, change your password on
+your profile page, which signs out every other session, or on the server:
+
+```bash
+docker compose exec php bin/console app:user:reset-password
+```
+
+### Prometheus metrics
+
+DMARCo can give Prometheus its numbers: reports of each type, DMARC results and
+SMTP TLS sessions per domain over the last seven full days and for yesterday,
+failure reports, each domain's published policy, when reports last arrived, the
+health of each mailbox, the length of the work queues, and whether a newer
+release is out. On the Platform page, under
+Monitoring, switch on the metrics endpoint and create a token. The token is
+shown once, and creating another replaces it. Then add a job like this to
+Prometheus:
+
+```yaml
+scrape_configs:
+  - job_name: dmarco
+    scheme: https
+    metrics_path: /api/v1/metrics
+    authorization:
+      credentials: <metrics token>
+    static_configs:
+      - targets: ['dmarc.example.com']
+```
+
+While the endpoint is off it answers `404`, and without the token `401`. The
+[backend's README](https://github.com/dmarcoapp/backend#metrics) lists every
+metric.
 
 ### Behind a proxy or a tunnel
 
@@ -554,6 +625,28 @@ together, `0.7` and `0.8` do not. When the two pins are on different minor
 releases and one is 0.7 or later, the installer offers to raise the older one.
 It sets `MAIL_INBOUND_VERSION` to `0.4`, the mail gateway's last release, when
 it is `latest` or older.
+
+#### From 0.11
+
+Run the installer as above. Nothing in `.env` changes. The database migrations
+on start add the tables for SMTP TLS reports and failure reports, and keep more
+of what each aggregate report says from now on, such as the envelope recipient.
+Reports stored before the upgrade do not have these fields.
+
+To get the new report types, add the records described under
+[SMTP TLS reports](#smtp-tls-reports) and [Failure reports](#failure-reports).
+The Reports menu item is now called Aggregate Reports.
+
+Sign-ins from a new address, and password and two-factor changes, no longer
+wait for a confirmation: they stay on the Notifications page, and the banner
+at the top of the dashboard is gone.
+
+Sources of records stored before 0.11 have no reverse DNS name or sending
+service. To look them up, run:
+
+```bash
+docker compose exec php bin/console app:dmarc:record:fill-hostnames
+```
 
 #### From 0.10
 
