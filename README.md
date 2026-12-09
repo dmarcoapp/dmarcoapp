@@ -46,7 +46,6 @@ mailbox you already have  --IMAP-->  DMARCo  ->  dashboard
   its own numbers and the trend behind them, over 7, 14, 30, or 90 days
 - Mail that failed DMARC and was still delivered, mail receivers rejected or
   quarantined, and every domain's policy and pass rate side by side
-- A warning while a mailbox cannot be read
 - Top senders, top failing sources, reporting organizations, and source
   countries
 - Per-domain pages with the published DMARC record, a protection level, and
@@ -506,14 +505,13 @@ docker compose exec php bin/console app:user:reset-password
 
 ### Prometheus metrics
 
-DMARCo can give Prometheus its numbers: reports of each type, DMARC results and
-SMTP TLS sessions per domain over the last seven full days and for yesterday,
-failure reports, each domain's published policy, when reports last arrived, the
-health of each mailbox, the length of the work queues, and whether a newer
-release is out. On the Platform page, under
-Monitoring, switch on the metrics endpoint and create a token. The token is
-shown once, and creating another replaces it. Then add a job like this to
-Prometheus:
+DMARCo can give Prometheus its numbers: each domain's published policy, its
+DMARC results, SMTP TLS sessions, and failure reports over the last seven full
+days, its DMARC results for yesterday alone, reports of each type, when reports
+last arrived, the health of each mailbox, the length of the work queues, and
+whether a newer release is out. On the Platform page, under Monitoring, switch
+on the metrics endpoint and create a token. The token is shown once, and
+creating another replaces it. Then add a job like this to Prometheus:
 
 ```yaml
 scrape_configs:
