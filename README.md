@@ -46,8 +46,7 @@ mailbox you already have  --IMAP-->  DMARCo  ->  dashboard
   its own numbers and the trend behind them, over 7, 14, 30, or 90 days
 - Mail that failed DMARC and was still delivered, mail receivers rejected or
   quarantined, and every domain's policy and pass rate side by side
-- When each type of report last arrived, and a warning while a mailbox cannot
-  be read
+- A warning while a mailbox cannot be read
 - Top senders, top failing sources, reporting organizations, and source
   countries
 - Per-domain pages with the published DMARC record, a protection level, and
