@@ -17,61 +17,38 @@
 
 > [!IMPORTANT]
 > **Start here.** This repository installs all of DMARCo with one command, and
-> it is the issue tracker for the whole project. Whatever goes wrong, whichever
-> component it comes from, report it here:
+> it is the issue tracker for the whole project:
 > [open an issue](https://github.com/dmarcoapp/dmarcoapp/issues/new/choose).
 
-DMARC reports tell you which servers send mail using your domain, and whether
-that mail passes SPF and DKIM. Mailbox providers send those reports as XML
-attachments, every day, from every provider, for every domain. DMARCo collects
-them, parses them, and turns them into something you can actually read: senders,
-volumes, authentication results, and the traffic you did not expect.
+DMARC reports show which servers send mail as your domain, and whether that
+mail passes SPF and DKIM. Providers send them daily as XML attachments. DMARCo
+collects them and shows you who sends mail as you, and what fails.
 
-Everything runs on your own machine, and no third-party service receives your
-reports. DMARCo does look up the IP addresses that send mail as you, at
-ipwho.is, the regional internet registries, and in DNS, to show who owns them,
-where they are, and which sending service they belong to. It also asks GitHub
-once a day for the latest release, to tell you when there is a newer one. You
-can turn both off on the Platform page. An AI assistant you connect over
-[MCP](#ai-assistants-over-mcp) reads what it asks for, and so does the company
-that runs it.
-
-```text
-mailbox you already have  --IMAP-->  DMARCo  ->  dashboard
-```
+Everything runs on your own server, and no third party receives your reports.
+DMARCo does look up sending IP addresses at ipwho.is, the regional internet
+registries, and in DNS, and asks GitHub once a day for the latest release. Both
+can be turned off on the Platform page. If you connect an AI assistant over
+[MCP](#ai-assistants-over-mcp), what it reads also reaches the company behind
+it.
 
 ## What you get
 
-- A dashboard that keeps aggregate, TLS, and failure reports apart, each with
-  its own numbers and the trend behind them, over 7, 14, 30, or 90 days
-- Mail that failed DMARC and was still delivered, mail receivers rejected or
-  quarantined, and every domain's policy and pass rate side by side
-- Top senders, top failing sources, reporting organizations, and source
-  countries
-- Per-domain pages with the published DMARC record, a protection level, and
-  DKIM and SPF alignment
-- Report browsing with filtering, sorting, record details, and the raw XML
-- SMTP TLS reports, which tell you whether other servers could deliver mail to
-  yours over TLS, and why not
-- DMARC failure reports, the single messages that failed, for the receivers
-  that send them
-- The aggregate, TLS, and failure reports a filter selects exported as CSV or
-  JSON, and the TLS and failure reports counted on the dashboard and in the
-  weekly overview
-- Reports read from the mailboxes they already arrive in, over IMAP, from as
-  many mailboxes as you like
-- Optional report uploads through the API, with revocable keys
-- A blocklist for reporters you do not care about
-- Optional access for AI assistants such as Claude, over MCP, read only or
-  with changes allowed, by token or by connecting the app from its own settings
-- One account for you, with optional two-factor authentication by authenticator
-  app
-- Notifications on the dashboard, with a badge for new ones: a weekly overview,
-  a mailbox that cannot be read, and a domain gone from DNS, each also sent by
-  email, ntfy, Discord, or a webhook if you choose
-- Alerts about sign-ins from new addresses, password changes, and two-factor
-  changes, on the dashboard and by email
-- Optional Prometheus metrics, behind a token
+- A dashboard for aggregate, [SMTP TLS](#smtp-tls-reports), and
+  [failure](#failure-reports) reports, with trends over 7 to 90 days
+- Which failing mail still got through, and which was rejected or quarantined
+- Each domain's policy and pass rate side by side
+- Top senders, failing sources, reporting organizations, and source countries
+- A page per domain with its DMARC record, protection level, and DKIM and SPF
+  alignment
+- Report browsing with filters, record details, and the raw XML
+- CSV and JSON exports
+- Reports read over IMAP or API
+- A blocklist for unwanted reporters
+- Optional access for AI assistants over MCP, read only or with changes
+- One account, with optional two-factor authentication
+- Notifications on the dashboard, by email, ntfy, Discord, or webhook
+- Alerts about new sign-ins, password changes, and two-factor changes
+- Optional Prometheus metrics
 - Automatic deletion of reports past the retention window
 
 ## How it works
@@ -80,11 +57,9 @@ mailbox you already have  --IMAP-->  DMARCo  ->  dashboard
 mailbox -> IMAP -> worker -> PostgreSQL -> dashboard
 ```
 
-The worker signs in to each mailbox you add, every 15 minutes unless you choose
-otherwise, and stores the reports it finds. Reports can also be uploaded through
-the API. Installs that received their reports through the
-[mail gateway](#mail-gateway), the retired way in, keep it until they move to a
-mailbox.
+The worker reads each mailbox every 15 minutes by default and stores the
+reports. Reports can also be uploaded through the API. Installs on the retired
+[mail gateway](#mail-gateway) keep it until they move to a mailbox.
 
 One `docker compose` stack runs all of it:
 
@@ -100,14 +75,13 @@ One `docker compose` stack runs all of it:
 
 - A Linux server with [Docker](https://docs.docker.com/engine/install/) and
   Docker Compose v2, on x86-64 or ARM64
-- Two CPU cores and 4 GB of memory are enough for a handful of domains
-- A public IPv4 address, with ports `80` and `443` reaching the server
+- Two CPU cores and 4 GB of memory for a handful of domains
+- A public IPv4 address with ports `80` and `443` open, or a
+  [tunnel](#behind-a-proxy-or-a-tunnel)
 - A domain you can add DNS records to
-- A mailbox for your DMARC reports that DMARCo can reach over IMAP, with TLS or
-  STARTTLS. A dedicated one, such as `dmarc@example.com`, keeps the reports
-  apart from other mail. Uploads through the API need none
-- Optional: an SMTP account for outgoing mail, if you want the notification
-  emails. Any provider works, including a free tier
+- A mailbox reachable over IMAP with TLS or STARTTLS, ideally a dedicated one
+  such as `dmarc@example.com`. Not needed if you only upload through the API
+- Optional: an SMTP account, only for notification emails
 
 ## Install
 
@@ -115,19 +89,14 @@ One `docker compose` stack runs all of it:
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/dmarcoapp/dmarcoapp/main/install.sh)"
 ```
 
-The installer checks your Docker setup, asks for your domain and how reports
-should come in: from a mailbox over IMAP, through uploads with an API key, or
-both. It asks for what the choice needs, such as
-the mailbox's server and password, and checks that DMARCo can sign in. It
-generates every password and secret, starts the stack, and creates your
-account. It also asks which time zone the dashboard shows dates in, suggesting
-the server's own. It takes a couple of minutes, most of it spent pulling images.
+The installer asks for your domain, your time zone, and how reports come in:
+IMAP, API, or both. It checks that it can sign in to the mailbox, generates
+every secret, starts the stack, and creates your account. It all takes a couple
+of minutes.
 
-Outgoing email, report retention, IP lookups, and the time zone are set
-afterwards, on the dashboard's Platform page.
-
-Prefer to read before you run? The script is [install.sh](install.sh), and the
-manual route is below.
+Everything else, such as outgoing email and retention, is on the dashboard's
+Platform page. Prefer to read before you run? See [install.sh](install.sh), or
+the manual route below.
 
 ### Manual install
 
@@ -139,9 +108,8 @@ nano .env
 ```
 
 Fill in the domains. Replace `generated` in `APP_SECRET` and
-`POSTGRES_PASSWORD` with a long random string each, for example from
-`openssl rand -hex 24`, and in `APP_ENCRYPTION_KEY` with the 64 characters of
-`openssl rand -hex 32`. Now start everything:
+`POSTGRES_PASSWORD` with the output of `openssl rand -hex 24` each, and in
+`APP_ENCRYPTION_KEY` with that of `openssl rand -hex 32`. Then start:
 
 ```bash
 docker compose up -d --wait
@@ -149,8 +117,8 @@ docker compose exec php bin/console lexik:jwt:generate-keypair --skip-if-exists
 docker compose exec php bin/console app:user:create
 ```
 
-`--wait` returns once every container reports healthy, which on the first run
-means waiting for the database migrations. Sign in and add your mailbox on the
+`--wait` waits until every container is healthy, which on the first run
+includes the database migrations. Then sign in and add your mailbox on the
 Platform page, under Report Intake.
 
 ## DNS records
@@ -161,103 +129,90 @@ The dashboard needs one record:
 | --- | --- | --- |
 | `A` | `dmarc.example.com` | your server's IPv4 address |
 
-An install that still runs the mail gateway needs more, see
+The retired mail gateway needs a few more, listed under
 [Mail gateway](#mail-gateway).
 
 ## Point a domain at DMARCo
 
-Put the address of the mailbox your reports go to in the domain's DMARC record:
+Put your report mailbox's address in each domain's DMARC record:
 
 ```text
 _dmarc.example.com.  TXT  "v=DMARC1; p=none; rua=mailto:dmarc@example.com"
 ```
 
-Sign in and add a domain, and DMARCo shows this record with the addresses it
-takes reports at: the report address of each mailbox, and the mail gateway's
-where it still runs.
+When you add a domain on the dashboard, it shows this record with the right
+addresses filled in.
 
-`p=none` only asks for reports and changes nothing about how your mail is
-delivered. Providers send them once every 24 hours, so the first numbers appear
-a day or two after the record goes live.
-
-Once you can see who sends mail as you, and everything legitimate passes, you
-can move the policy to `p=quarantine` and then `p=reject`.
+`p=none` only asks for reports and does not change delivery. Reports come once
+a day, so the first numbers appear a day or two after the record goes live.
+Once every legitimate sender passes, you can move to `p=quarantine`, then
+`p=reject`.
 
 ### The `_report._dmarc` record
 
-A domain may not send its DMARC reports to an address on someone else's domain
-unless that domain agrees to it. With reports going to `dmarc@example.com`,
-watching `example.net` needs this record on `example.com`:
+Reports for a domain may go to an address on another domain only if that
+domain agrees. With reports going to `dmarc@example.com`, watching
+`example.net` needs this record on `example.com`:
 
 | Type | Name | Value |
 | --- | --- | --- |
 | `TXT` | `example.net._report._dmarc.example.com` | `v=DMARC1` |
 
-Without it, every provider that follows the spec, which is all the large ones,
-quietly stops sending you reports for `example.net`. A wildcard,
-`*._report._dmarc.example.com`, covers every domain at once. It also lets
-strangers aim their reports at the mailbox, which costs a little wasted
-processing and nothing else.
+Without it, the large providers quietly send no reports for `example.net`. A
+wildcard, `*._report._dmarc.example.com`, covers every domain at once. It also
+lets strangers send reports to your mailbox, which only costs some processing.
 
-You need no record when the watched domain and the report address sit under
-the same registered domain, such as watching `example.com` with reports going to
-`dmarc@example.com` or to `dmarc.example.com`. For the same reason, the report
-address has to be on a domain you can add records to: reports for your domains
-cannot go to an address at a mail provider's domain.
+Within one registered domain you need no record, for example when `example.com`
+sends its reports to `dmarc@example.com`. For the same reason, the report
+address has to be on a domain you can add records to, not a mail provider's.
 
 ### SMTP TLS reports
 
-Servers that send mail to your domain can also report whether they managed to
-do it over TLS, and why not when they did not. Ask for these reports with a
-TXT record that points at the same mailbox:
+Sending servers can also report whether they reached your mail server over TLS,
+and why not. Ask for these reports with this record:
 
 ```text
 _smtp._tls.example.com.  TXT  "v=TLSRPTv1; rua=mailto:dmarc@example.com"
 ```
 
-They are of most use with MTA-STS or DANE, which tell senders that your mail
-server must be reached over TLS. DMARCo shows them on the TLS Reports page.
+They are most useful with MTA-STS or DANE. DMARCo shows them on the TLS Reports
+page.
 
 ### Failure reports
 
-A `ruf` address in the DMARC record asks receivers for a report on each message
-that fails DMARC, as it fails:
+A `ruf` address asks receivers for a report on each message that fails DMARC:
 
 ```text
 _dmarc.example.com.  TXT  "v=DMARC1; p=none; rua=mailto:dmarc@example.com; ruf=mailto:dmarc@example.com"
 ```
 
-Not every receiver sends them. Those that do may include the message itself,
-so a failure report can hold personal data. DMARCo keeps each one whole on the
-Failure Reports page, and deletes it with the other reports when the retention
-window runs out. A `ruf` address on another domain needs the same
-[`_report._dmarc` record](#the-_report_dmarc-record) as a `rua` address.
+Not every receiver sends them, and those that do may include the message
+itself, so they can hold personal data. DMARCo shows them on the Failure
+Reports page and deletes them with the other reports when the retention window
+runs out. A `ruf` address on another domain needs the same
+[`_report._dmarc` record](#the-_report_dmarc-record).
 
 ## Report intake
 
-Mailboxes, API keys, and the mail gateway's settings are on the dashboard's
-Platform page, under Report Intake. Any of them can carry reports for any of
-your domains, side by side.
+Mailboxes, API keys, and the gateway's settings are on the Platform page, under
+Report Intake. Any of them can carry reports for any domain.
 
 ### Mailboxes over IMAP
 
-Add a mailbox with its server, username, and password, an app password where
-the provider offers one. DMARCo stores the password encrypted with
-`APP_ENCRYPTION_KEY` and never shows it again.
+Add a mailbox with its server, username, and password, or an app password where
+the provider offers one. The password is stored encrypted and never shown
+again. How DMARCo treats the mailbox:
 
-- It connects with TLS or STARTTLS only, and checks the server's certificate.
-- It reads every 15 minutes by default. The first read goes back 30 days.
-- It fetches messages without marking them read, and leaves every message
-  that is not a report as it was.
-- Every report attached to a message is read. Once they are all stored, the
-  email is marked read, moved to another folder, marked deleted, or left alone,
-  as you choose. DMARCo never expunges.
-- At most 100 messages per read, none over 10 MB.
-- After five failed reads in a row, the mailbox is tried hourly until a read
-  works again.
+- It connects over TLS or STARTTLS only, and checks the certificate
+- It reads every 15 minutes by default. The first read goes back 30 days
+- It leaves mail that is not a report untouched
+- Once a message's reports are stored, it marks the message read, moves it,
+  marks it deleted, or leaves it alone, as you choose. It never expunges
+- It takes at most 100 messages per read, each up to 10 MB
+- After five failed reads in a row, it retries hourly until one works
 
 The Test button signs in and lists the folders, and the log shows what each read
-found and skipped. The same is available on the server:
+found and skipped. The same from the server:
 
 ```bash
 docker compose exec php bin/console app:intake:mailbox:list
@@ -267,9 +222,8 @@ docker compose exec php bin/console app:intake:mailbox:poll <name>
 
 ### Upload endpoint
 
-On the Platform page, under Report Intake, switch on the API and its upload
-endpoint, create a key, and send each report file, as XML, the JSON of an SMTP
-TLS report, or the gzip or zip it came in, up to 10 MB:
+Under Report Intake, switch on the API and its upload endpoint, create a key,
+and send each report as XML, SMTP TLS JSON, gzip, or zip, up to 10 MB:
 
 ```bash
 curl --fail -X POST \
@@ -279,21 +233,26 @@ curl --fail -X POST \
   https://dmarc.example.com/api/v1/intake/reports
 ```
 
-The answer is `202` when the report is stored, `200` when it was stored before,
-and `422` with the reason when the file is not a report. Each address may make
-600 requests an hour. Only a hash of each key is kept, so a lost key is revoked
-and replaced. While the API or the upload endpoint is off, it answers `404`.
+| Answer | Meaning |
+| --- | --- |
+| `202` | Taken for processing |
+| `200` | Already received, or the sender is blocked |
+| `422` | Not a report, with the reason |
+| `404` | The API or the upload endpoint is off |
+
+Each IP address may send 600 requests an hour. Keys are stored hashed, so a
+lost key is replaced, not recovered.
 
 ### Mail gateway
 
-The older way in, now retired. Postfix receives report email on port `25` for
-a domain whose `MX` record points here, ClamAV scans each attachment, and the
-reports are posted to the backend with a signed webhook.
+The older way in, now retired: Postfix on port `25`, a ClamAV scan, and a
+signed webhook to the backend. New installs cannot pick it. Existing ones keep
+it through the `mail-gateway` profile, on its last release, `0.4`, which gets
+no more updates, security fixes included. A later release removes it, so move
+to a mailbox before then.
 
-New installs cannot pick it. An install that already used it keeps it, with
-`mail-gateway` in `COMPOSE_PROFILES`, on its last release, `0.4`, which gets no
-more updates, security fixes included. A later release removes it, so move to
-a mailbox before then.
+<details>
+<summary>Moving to a mailbox, and running the gateway until then</summary>
 
 #### Moving to a mailbox
 
@@ -324,10 +283,8 @@ Also remove the webhook secret on the Platform page.
 The gateway's domain and hostname are `MAIL_GATEWAY_DOMAIN` and `SMTP_HOSTNAME`
 in `.env`. It signs each report with the webhook secret in
 `secrets/webhook_secret.txt`, which has to match the one on the Platform page.
-Docker mounts the file into the container keeping the owner and mode it has
-here, and the gateway's processor runs as an unprivileged user that is not you,
-so the file is `0644`, and the `0700` directory around it keeps other users on
-the host away from it.
+The file is `0644`, because the gateway reads it as a user that is not you, and
+the `secrets/` directory is `0700`, which keeps other users on the host out.
 
 It needs these DNS records, with `MAIL_GATEWAY_DOMAIN` and `SMTP_HOSTNAME` both
 `dmarc.example.com`:
@@ -367,7 +324,7 @@ By default Postfix presents a self-signed certificate. Sending servers use
 opportunistic TLS, so they accept it, and report email is not secret. If you
 would rather serve a real certificate, and your DNS is on Cloudflare, put an
 API token that can edit DNS records for `SMTP_HOSTNAME` in
-`secrets/cloudflare_token.txt`, with the same modes as the webhook secret, then
+`secrets/cloudflare_token.txt`, with the same mode as the webhook secret, then
 set in `.env`:
 
 ```bash
@@ -389,10 +346,11 @@ services:
 Use `SMTP_TLS_CHAIN_FILE` in `.env` if you would rather mount it elsewhere.
 Postfix reads the file at startup, so restart it after a renewal.
 
+</details>
+
 ## Configuration
 
-`.env` holds the infrastructure. Change a setting, then run `docker compose up
--d` to apply it.
+`.env` holds the infrastructure. After a change, run `docker compose up -d`.
 
 | Setting | What it is |
 | --- | --- |
@@ -406,23 +364,21 @@ Postfix reads the file at startup, so restart it after a renewal.
 | `BACKEND_VERSION`, `DASHBOARD_VERSION` | Image tags, pin both to the same minor release for reproducible upgrades |
 | `MAIL_INBOUND_VERSION` | The mail gateway's image tag, `0.4`, its last release |
 
-Everything else is on the dashboard's Platform page and kept in the database:
-report retention, IP lookups, the update check, the time zone, outgoing email
-and its sender address, mailboxes, the API switches, API keys, the webhook's
-domain and secret, and notification channels. Outgoing email is optional, and
-the page sends a test email to check it.
+Everything else is set on the Platform page and kept in the database:
+retention, IP lookups, the update check, the time zone, outgoing email,
+mailboxes, API keys, the webhook, and notification channels. The time zone only
+affects how dates are shown. To set it from the server:
 
-The time zone only changes what the dashboard shows: dates and times appear in
-it. `docker compose exec php bin/console app:platform:timezone Europe/Budapest` sets
-it from the server.
+```bash
+docker compose exec php bin/console app:platform:timezone Europe/Budapest
+```
 
-Keep `APP_ENCRYPTION_KEY` with your backups. Without it, the stored passwords
-cannot be read, and each has to be entered again.
+Keep `APP_ENCRYPTION_KEY` with your backups. Without it, every stored password
+has to be entered again.
 
 ### Your account
 
-DMARCo has no sign-up page. Accounts are made on the server, which is also
-where you fix one:
+There is no sign-up page. The account is managed on the server:
 
 ```bash
 docker compose exec php bin/console app:user:create              # create it
@@ -430,74 +386,65 @@ docker compose exec php bin/console app:user:reset-password      # forgot the pa
 docker compose exec php bin/console app:user:disable-two-factor  # lost the authenticator app
 ```
 
-None of this needs outgoing mail. Two-factor authentication is off until you
-turn it on in your profile, with any authenticator app.
+None of this needs outgoing mail. You can turn on two-factor authentication in
+your profile, with any authenticator app.
 
 ### AI assistants over MCP
 
-DMARCo can answer AI assistants through the Model Context Protocol, at
+AI assistants can reach DMARCo over the Model Context Protocol at
+`https://dmarc.example.com/api/v1/mcp`. It is off until you turn it on, on the
+Platform page under AI Access. Each assistant gets one of two kinds of access:
 
-```text
-https://dmarc.example.com/api/v1/mcp
-```
-
-It is off until you turn it on, on the Platform page under AI Access. Each
-assistant gets one of two kinds of access:
-
-- Read only: domains, reports, senders, intake status, and the blocklist
+- Read only: domains, aggregate reports, senders, intake status, and the
+  blocklist
 - Read and change: also checks domains, reads mailboxes now, and edits the
-  blocklist, but never deletes reports or changes settings
+  blocklist. It never deletes reports or changes settings
 
-Report emails are written by other mail systems, and text in them, such as an
-organization's name, reaches the assistant as it is. Give change access only to
-an assistant that asks before it acts.
+Text in reports, such as an organization's name, comes from other mail systems
+and reaches the assistant as it is. Give change access only to an assistant
+that asks before it acts.
 
-An assistant connects in one of two ways:
+To connect:
 
-- **Connecting the app.** In claude.ai, add the endpoint as a custom connector.
-  It opens DMARCo, where you sign in, choose the access, and allow it. Claude
-  Code does the same when you add the endpoint without a token. The app stays
-  connected while it uses DMARCo at least every 90 days, and the AI Access tab
-  lists it, where you can disconnect it.
-- **An MCP token.** Create one on the AI Access tab, and send it as a Bearer
-  token. With Claude Code:
+- **As an app.** In claude.ai, add the endpoint as a custom connector, then
+  sign in to DMARCo, choose the access, and allow it. Claude Code does the same
+  when you add the endpoint without a token. The app stays connected while it
+  is used at least every 90 days, and you can disconnect it on the AI Access
+  tab.
+- **With an MCP token.** Create one on the AI Access tab, and send it as a
+  Bearer token. With Claude Code:
 
   ```bash
   claude mcp add --transport http dmarco https://dmarc.example.com/api/v1/mcp \
     --header "Authorization: Bearer <mcp token>"
   ```
 
-claude.ai connects from Anthropic's servers, not from your browser, so DMARCo
-has to be reachable from the internet over HTTPS, with a publicly trusted
-certificate and an IPv4 address. Claude Code connects from your own machine.
+claude.ai connects from Anthropic's servers, so DMARCo has to be reachable from
+the internet over HTTPS, with a publicly trusted certificate and an IPv4
+address. Claude Code connects from your own machine.
 
 ### Notifications
 
-Every notification is kept on the dashboard's Notifications page for a year, and
-the bell at the top shows how many you have not seen. Channels also send them
-on. Add them on the Platform page under Notifications, and tick which kinds go
-to each:
+Notifications stay on the dashboard's Notifications page for a year. To get
+them elsewhere too, add channels on the Platform page under Notifications, and
+choose which kinds each one receives:
 
-- Email, to your account's address or another one, once outgoing email is set
-  up
-- [ntfy](https://ntfy.sh), for push notifications on your phone, from ntfy.sh
-  or your own ntfy server. Anyone who knows a topic's name on ntfy.sh can read
-  it, so use a name nobody would guess, as the dashboard suggests, or a topic
-  that needs a token or a password
-- Discord, with a webhook URL from a channel's Integrations settings
-- A webhook of your own. The
+- Email, once outgoing email is set up
+- [ntfy](https://ntfy.sh), for push notifications. Anyone who knows a topic's
+  name on ntfy.sh can read it, so use a name nobody would guess, or a protected
+  topic
+- Discord, with a channel's webhook URL
+- A webhook of your own, described in the
   [backend's README](https://github.com/dmarcoapp/backend#notifications)
-  describes what it receives and how to check its signature
 
-Send Test on a channel shows whether it works. A channel that fails says why,
-and the Notifications page shows which channels got each notification.
+The Test button checks a channel, and the Notifications page shows which
+channels got each notification.
 
-Sign-ins from a new address, password changes, and two-factor changes never go
-to a channel, because a channel may be shared. They are emailed to your
-account's address when outgoing email is set up, and the dashboard shows them
-too. Without outgoing email, you see them at the latest the next time you sign
-in. There is nothing to confirm: if one was not you, change your password on
-your profile page, which signs out every other session, or on the server:
+Security alerts (new sign-ins, password and two-factor changes) never go to a
+channel, because a channel may be shared. They appear on the dashboard, and are
+emailed to you when outgoing email is set up. If one was not you, change your
+password on your profile page, which signs out every other session, or on the
+server:
 
 ```bash
 docker compose exec php bin/console app:user:reset-password
@@ -505,13 +452,10 @@ docker compose exec php bin/console app:user:reset-password
 
 ### Prometheus metrics
 
-DMARCo can give Prometheus its numbers: each domain's published policy, its
-DMARC results, SMTP TLS sessions, and failure reports over the last seven full
-days, its DMARC results for yesterday alone, reports of each type, when reports
-last arrived, the health of each mailbox, the length of the work queues, and
-whether a newer release is out. On the Platform page, under Monitoring, switch
-on the metrics endpoint and create a token. The token is shown once, and
-creating another replaces it. Then add a job like this to Prometheus:
+DMARCo exposes per-domain policy and results, report counts, mailbox health,
+queue lengths, and whether an update is out. Switch on the endpoint on the
+Platform page, under Monitoring, and create a token, which is shown once. Then
+add a job to Prometheus:
 
 ```yaml
 scrape_configs:
@@ -524,27 +468,20 @@ scrape_configs:
       - targets: ['dmarc.example.com']
 ```
 
-While the endpoint is off it answers `404`, and without the token `401`. The
+While it is off it answers `404`, and without the token `401`. The
 [backend's README](https://github.com/dmarcoapp/backend#metrics) lists every
 metric.
 
 ### Behind a proxy or a tunnel
 
-If something in front of DMARCo already terminates TLS, an existing nginx or
-Traefik, a load balancer, or a tunnel such as Cloudflare's, then Caddy should
-neither bind ports `80` and `443` nor ask for a certificate of its own.
-
-In `.env`, tell Caddy to serve plain HTTP, and leave the address browsers use
-alone:
+When nginx, Traefik, a load balancer, or a tunnel such as Cloudflare's already
+handles TLS, Caddy should serve plain HTTP on a local port. In `.env`:
 
 ```bash
 CADDY_SITE_SCHEME=http
 ```
 
-`APP_SCHEME` stays `https`, because that is what browsers reach. The backend is
-told the same, so it keeps marking cookies secure.
-
-Then bind Caddy to a local port instead of `80` and `443`, in a
+Leave `APP_SCHEME` on `https`, because that is what browsers use. Then, in a
 `compose.override.yaml` next to `compose.yaml`:
 
 ```yaml
@@ -554,28 +491,21 @@ services:
       - "127.0.0.1:8080:80"
 ```
 
-`!override` replaces the published ports instead of adding to them, and needs
-Docker Compose 2.24 or newer. Run `docker compose up -d` to apply it, then point
-your proxy at `http://127.0.0.1:8080`. A proxy that runs in Docker itself can
-skip the published port and join this stack's network instead, where the whole
-application answers as `caddy:80`.
+`!override` needs Docker Compose 2.24 or newer. Run `docker compose up -d`,
+then point your proxy at `http://127.0.0.1:8080`. A proxy in Docker can join
+this stack's network instead and reach `caddy:80`.
 
-Caddy serves only the site that matches `APP_DOMAIN`, so the proxy has to pass
-that name through. Traefik and most tunnels do so without being asked, while
-nginx needs `proxy_set_header Host $host;`, because it otherwise sends the
-address of the upstream.
+The proxy has to pass the `Host` header through, because Caddy only serves
+`APP_DOMAIN`. Traefik and most tunnels do this on their own, while nginx needs
+`proxy_set_header Host $host;`.
 
-Apps that connect to the [MCP endpoint](#ai-assistants-over-mcp) look up its
-sign-in addresses under `/.well-known/oauth-` at the root of the domain, so the
-proxy has to pass those paths to DMARCo instead of answering `/.well-known/`
-itself. Anything in front that keeps strangers out, such as an IP allowlist, a
-password prompt, or Cloudflare Access, has to let the app reach those paths,
-`/api/v1/mcp`, `/api/v1/oauth/register`, and `/api/v1/oauth/token`. The rest,
-the page where you allow the app included, can stay behind it, because your
-own browser opens it.
+For [MCP](#ai-assistants-over-mcp) apps, pass `/.well-known/oauth-*` at the
+root of the domain to DMARCo. Anything that keeps strangers out, such as an IP
+allowlist or Cloudflare Access, has to let apps reach those paths,
+`/api/v1/mcp`, `/api/v1/oauth/register`, and `/api/v1/oauth/token`. The rest
+can stay behind it.
 
-With the mail gateway, port `25` still has to reach this server directly,
-because no HTTP proxy or tunnel carries SMTP.
+The mail gateway's port `25` still has to reach the server directly.
 
 ## Running it
 
@@ -591,55 +521,41 @@ docker compose down               # stop, keeping all data
 
 ### Upgrading
 
-Run the installer from GitHub in the install directory, in upgrade mode:
+Run the installer in upgrade mode, in the install directory:
 
 ```bash
 cd dmarco
 DMARCO_UPGRADE=1 bash -c "$(curl -fsSL https://raw.githubusercontent.com/dmarcoapp/dmarcoapp/main/install.sh)"
 ```
 
-It always runs the current installer and stack, reuses the answers already in
-`.env`, and asks only when a release needs something `.env` does not hold.
-Database migrations run on start. Upgrade this way every time, even when a
-release seems to change only the images: whatever else a release needs is in
-the installer, and nowhere else.
+It keeps your `.env` and asks only for what a new release needs. The database
+migrates on start. `bash install.sh upgrade` in the install directory does the
+same. Always upgrade this way, because some releases need steps only the
+installer takes.
 
-Until 1.0, upgrade one minor release at a time, such as 0.7 to 0.8 to 0.9,
-without skipping one. Any release can still bring breaking changes, and the
-installer keeps the steps of earlier releases, but carrying an install across
-several releases at once is best effort. The easiest way is to upgrade soon
-after each release comes out.
+Until 1.0, upgrade one minor release at a time, such as 0.7 to 0.8 to 0.9.
+Any release can bring breaking changes, and skipping releases is best effort.
+Upgrading soon after each release is the easiest way.
 
-The installer also keeps a copy of itself in the install directory, from 0.6
-on. `bash install.sh upgrade` there does the same as the command above: it
-fetches the current installer first and continues with that one.
-
-Pin `BACKEND_VERSION` and `DASHBOARD_VERSION` in `.env` to release tags if you
-would rather decide when new versions land. From 0.7 on, every minor release
-ships the backend and the dashboard together, and the rule is simple: a
-dashboard works with a backend of the same minor release. `0.7` and `0.7.1` go
-together, `0.7` and `0.8` do not. When the two pins are on different minor
-releases and one is 0.7 or later, the installer offers to raise the older one.
-It sets `MAIL_INBOUND_VERSION` to `0.4`, the mail gateway's last release, when
-it is `latest` or older.
+To decide when new versions land, pin `BACKEND_VERSION` and `DASHBOARD_VERSION`
+in `.env`. A backend and a dashboard of the same minor release work together:
+`0.7` with `0.7.1`, but not `0.7` with `0.8`. The installer offers to align
+the two pins, and moves `MAIL_INBOUND_VERSION` to `0.4`, the gateway's last
+release, when it is empty, `latest`, or below `0.4`.
 
 #### From 0.11
 
-Run the installer as above. Nothing in `.env` changes. The database migrations
-on start add the tables for SMTP TLS reports and failure reports, and keep more
-of what each aggregate report says from now on, such as the envelope recipient.
-Reports stored before the upgrade do not have these fields.
+Run the installer as above. Nothing in `.env` changes. The migrations add SMTP
+TLS and failure reports, and aggregate reports keep more fields from now on,
+such as the envelope recipient.
 
-To get the new report types, add the records described under
-[SMTP TLS reports](#smtp-tls-reports) and [Failure reports](#failure-reports).
-The Reports menu item is now called Aggregate Reports.
+- For the new report types, add the records under
+  [SMTP TLS reports](#smtp-tls-reports) and [Failure reports](#failure-reports).
+- The Reports menu item is now called Aggregate Reports.
+- Security alerts no longer ask for confirmation, and the banner is gone.
 
-Sign-ins from a new address, and password and two-factor changes, no longer
-wait for a confirmation: they stay on the Notifications page, and the banner
-at the top of the dashboard is gone.
-
-Sources of records stored before 0.11 have no reverse DNS name or sending
-service. To look them up, run:
+To look up the reverse DNS name and sending service of sources stored before
+0.11, run:
 
 ```bash
 docker compose exec php bin/console app:dmarc:record:fill-hostnames
@@ -648,50 +564,41 @@ docker compose exec php bin/console app:dmarc:record:fill-hostnames
 #### From 0.10
 
 Run the installer as above. Nothing in `.env` changes. On start, the backend
-recounts the DMARC, SPF, and DKIM compliance of the reports already stored, as
-the share of messages that align. Under `p=none` a report used to show 100%
-whatever it held, so expect lower, truer numbers for such domains.
+recounts DMARC, SPF, and DKIM compliance as the share of aligned messages.
+Under `p=none` reports used to show 100%, so expect lower, truer numbers.
 
-It also writes the domains of stored domains and reports in lower case, where
-that spelling is not already taken. From now on a report finds its domain
-whatever case the reporter writes it in.
-
-Records stored before the upgrade have no From domain, envelope sender, or
-override reason, and their sources no reverse DNS name or sending service:
-DMARCo did not keep these before 0.11.
+Domain names are now stored in lower case, so a report finds its domain
+whatever case it uses. Records stored before the upgrade have no From domain,
+envelope sender, override reason, reverse DNS name, or sending service.
 
 #### From 0.9
 
 Run the installer as above. Nothing in `.env` changes. Notifications get their
-own page, and channels. The weekly overview switch becomes an Email channel on
-the Platform page, under Notifications, which keeps sending the weekly overview
-if it was on. It also sends the new alerts, about a mailbox that cannot be read
-and a domain gone from DNS, once outgoing email is set up. Untick them there if
-you would rather only see them on the dashboard. The switch for sign-in alert
-emails is there too, under Account Security.
+own page and channels, and the page starts empty. The weekly overview switch
+becomes an Email channel on the Platform page, under Notifications. It keeps
+sending the weekly overview, and once outgoing email is set up, also the new
+mailbox and DNS alerts. Untick them there if you would rather not get them by
+email. The switch for sign-in alert emails is there too, under Account
+Security.
 
-The Notifications page starts empty: notifications sent before the upgrade are
-not on it.
-
-The sidebar shows the version you run, and a link to these steps when a newer
-release is out. To know that, the backend asks GitHub for the latest release
-once a day. Switch it off on the Platform page, under General.
+The sidebar shows your version, and links here when a newer release is out. For
+that, the backend asks GitHub once a day. You can switch this off on the
+Platform page, under General.
 
 #### From 0.8
 
 Run the installer as above. Nothing in `.env` changes. It replaces the
-`Caddyfile`, which now passes the [MCP endpoint](#ai-assistants-over-mcp)'s
-sign-in addresses to the backend, and restarts Caddy. If you changed the
-`Caddyfile` yourself, make the change again. MCP stays off until you turn it
-on.
+`Caddyfile` for the [MCP endpoint](#ai-assistants-over-mcp) and restarts
+Caddy, so redo any change you made to it. MCP stays off until you turn it on.
 
-The blocklist now has two lists, senders and domains. Every entry without an
-`@` becomes a domain entry: it drops the reports about a matching domain,
-whoever sends them, and no longer matches the address a report email comes
-from. In 0.8 such an entry could only match a sender through a wildcard, as
-`*example.com` matched `noreply@example.com`. After the upgrade, look through
-the Domains tab of the Blocklist page, and block any sender you still want
-blocked again under Senders, with an `@`, such as `*@example.com`.
+The blocklist now has separate sender and domain lists. Every entry without an
+`@` becomes a domain entry, which drops reports about that domain and no longer
+matches senders: `*example.com` used to match `noreply@example.com`. Check the
+Domains tab, and add any sender you still want blocked under Senders, such as
+`*@example.com`.
+
+<details>
+<summary>From 0.7 or earlier</summary>
 
 #### From 0.7
 
@@ -702,9 +609,10 @@ General.
 #### From 0.6
 
 Run the installer as above. Nothing in `.env` changes, unless the two pins
-are on different minor releases. On start, the backend fills in when each domain last received a report
-from the reports already stored. Reports stored before 0.5 show the webhook as
-the way they came in, because the mail gateway posted them there.
+are on different minor releases. On start, the backend fills in when each
+domain last received a report from the reports already stored. Reports stored
+before 0.5 show the webhook as the way they came in, because the mail gateway
+posted them there.
 
 #### From 0.5
 
@@ -795,18 +703,19 @@ docker volume rm dmarco_rabbitmq_data dmarco_redis_data dmarco_minio_data
 rm -f secrets/s3_access_key.txt secrets/s3_secret_key.txt
 ```
 
+</details>
+
 ### Backups
 
-Everything durable lives in Docker volumes. The database is the part you cannot
-rebuild:
+The database is the part you cannot rebuild:
 
 ```bash
 docker compose exec -T database pg_dump -U dmarco dmarco | gzip > dmarco-$(date +%F).sql.gz
 ```
 
-Keep a copy of `.env` and `secrets/` with it, because restoring needs both, and
-`APP_ENCRYPTION_KEY` in `.env` is what reads the passwords in the dump. To
-restore into an empty stack:
+Keep `.env` and `secrets/` with it: restoring needs both, and
+`APP_ENCRYPTION_KEY` decrypts the passwords in the dump. To restore into an
+empty stack:
 
 ```bash
 docker compose up -d database
@@ -816,11 +725,9 @@ docker compose up -d
 
 ## Troubleshooting
 
-**No reports arrive from a mailbox.** Open the mailbox on the Platform page and
-press Test, then look at its log. A sign-in that fails names the reason, and the
-log names every message that was skipped and why. If reports arrive for some
-domains only, check [the `_report._dmarc` record](#the-_report_dmarc-record) on
-the report address's domain:
+**No reports arrive from a mailbox.** Press Test on the mailbox and read its
+log, which names every skipped message and why. If only some domains report,
+check [the `_report._dmarc` record](#the-_report_dmarc-record):
 
 ```bash
 dig +short TXT '*._report._dmarc.example.com'
@@ -828,41 +735,33 @@ dig +short TXT '*._report._dmarc.example.com'
 
 It should print `"v=DMARC1"`.
 
-**No reports arrive at the mail gateway.** Check the authorization record as
-above, on `MAIL_GATEWAY_DOMAIN`. Then check that port `25` reaches the server,
-from another machine: `nc -vz dmarc.example.com 25`. Providers often block it by
-default. Finally look at `docker compose logs postfix processor`.
+**No reports arrive at the mail gateway.** Check the same record on
+`MAIL_GATEWAY_DOMAIN`. Then check from another machine that port `25` is open,
+because providers often block it: `nc -vz dmarc.example.com 25`. The rest is in
+`docker compose logs postfix processor`.
 
-**The gateway's reports stopped after a configuration change.** When the
-backend refuses report email for a reason that waiting cannot fix, such as a
-webhook secret that differs between the Platform page and
-`secrets/webhook_secret.txt`, the processor keeps each refused report instead
-of dropping it. So does a report that still fails after about five days of
-retries, which is what happens while the webhook is switched off. `docker
-compose logs processor` names the cause. Fix it, then send the kept reports
-through again:
+**The gateway's reports stopped after a configuration change.** The processor
+keeps every report the backend refuses, for example because the webhook secret
+on the Platform page differs from `secrets/webhook_secret.txt`, and every report
+that still fails after about five days. `docker compose logs processor` names
+the cause. Fix it, then send the kept reports again:
 
 ```bash
 docker compose exec processor npm run replay-dead-letter
 ```
 
-**No notification emails arrive.** DMARCo sends mail only when outgoing email
-is set up on the Platform page. Send a test email from there, which shows the
-mail server's answer. Then check, under Notifications on the same page, that
-the Email channel is on and ticks the kind you expect. The Notifications page
-shows, for each notification, whether each channel got it, and
-`docker compose logs worker` has the rest.
+**No notification emails arrive.** Send a test email from the Platform page,
+which shows the mail server's answer. Then check that the Email channel is on
+and ticks the kind you expect. The Notifications page shows which channels got
+each notification, and `docker compose logs worker` has the rest.
 
 **The site does not load over HTTPS.** Caddy needs ports `80` and `443` free,
-and `APP_DOMAIN` has to resolve to this server before it can get a certificate.
-`docker compose logs caddy` says which of the two went wrong.
+and `APP_DOMAIN` pointing at this server. `docker compose logs caddy` says
+which is missing.
 
-**`password authentication failed for user "dmarco"`.** The database still has
-the password of an earlier install. Postgres reads `POSTGRES_PASSWORD` only when
-it creates its data directory, and Docker volumes outlive the directory you
-installed into, so a reinstall with fresh secrets cannot sign in to the data it
-finds. Running `install.sh` again sets the stored password from `.env`. By
-hand, with the value from `.env`:
+**`password authentication failed for user "dmarco"`.** The database volume
+kept the password of an earlier install. Running `install.sh` again sets it
+from `.env`. By hand:
 
 ```bash
 docker compose exec database psql -U dmarco -d postgres \
@@ -875,24 +774,18 @@ and `docker compose logs <name>` shows why.
 
 ## Help and issues
 
-Something broken, unclear, or missing? Open an issue here, in this repository:
+Something broken, unclear, or missing?
+[Open an issue](https://github.com/dmarcoapp/dmarcoapp/issues/new/choose)
+here, whichever part it concerns. Please include the output of
+`docker compose ps` and the relevant logs, minus anything sensitive.
 
-- [Report a problem](https://github.com/dmarcoapp/dmarcoapp/issues/new/choose):
-  installation, upgrades, mail delivery, the dashboard, the API, anything
-- [Suggest a feature](https://github.com/dmarcoapp/dmarcoapp/issues/new/choose)
-
-Include the output of `docker compose ps` and the relevant `docker compose
-logs`, and leave out anything sensitive.
-
-Found a security vulnerability? Please do not open a public issue. See
-[`SECURITY.md`](SECURITY.md) instead.
-
-Want to contribute code? See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Found a security vulnerability? Please follow [`SECURITY.md`](SECURITY.md)
+instead of opening a public issue. Want to contribute code? See
+[`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## What this repository is
 
-The installer and the Compose stack. The application itself is developed in
-three repositories, and this stack runs their published images:
+The installer and the Compose stack, which runs the published images of:
 
 - [`dmarcoapp/dashboard`](https://github.com/dmarcoapp/dashboard): the web UI
 - [`dmarcoapp/backend`](https://github.com/dmarcoapp/backend): API, workers, mailbox reading, and report processing
