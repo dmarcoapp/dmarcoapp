@@ -103,104 +103,6 @@ services:
       php:
         condition: service_started
 
-  # -------------------------------------------------- mail gateway (retired)
-  # Receives report email on port 25 and posts each report to the backend. Off
-  # unless COMPOSE_PROFILES in .env names mail-gateway, which only installs
-  # that already used it do. 0.4 is its last release. Mailboxes read over
-  # IMAP, and uploads with an API key, need none of it.
-  postfix:
-    image: ghcr.io/dmarcoapp/mail-inbound/postfix:${MAIL_INBOUND_VERSION:-0.4}
-    profiles:
-      - mail-gateway
-    restart: unless-stopped
-    environment:
-      # REPORT_DOMAIN is the name an .env from 0.4 has for it.
-      ACCEPTED_RCPT_DOMAIN: ${MAIL_GATEWAY_DOMAIN:-${REPORT_DOMAIN:-${APP_DOMAIN}}}
-      MAX_MESSAGE_BYTES: ${MAX_MESSAGE_BYTES:-10485760}
-      SELF_SIGNED_CERT_DAYS: ${SELF_SIGNED_CERT_DAYS:-3650}
-      SMTP_HOSTNAME: ${SMTP_HOSTNAME:-${APP_DOMAIN}}
-      SMTP_TLS_CHAIN_FILE: ${SMTP_TLS_CHAIN_FILE:-/certs/smtp.pem}
-      SMTP_TLS_MODE: ${SMTP_TLS_MODE:-self-signed}
-    ports:
-      - "25:25"
-    volumes:
-      - certs_shared:/certs:ro
-      - maildrop:/maildrop
-    healthcheck:
-      test: ["CMD", "/usr/local/bin/healthcheck-mail-stack"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-
-  processor:
-    image: ghcr.io/dmarcoapp/mail-inbound/processor:${MAIL_INBOUND_VERSION:-0.4}
-    profiles:
-      - mail-gateway
-    restart: unless-stopped
-    environment:
-      CLAMAV_SCAN_ENABLED: ${CLAMAV_SCAN_ENABLED:-true}
-      SMTP_HOSTNAME: ${SMTP_HOSTNAME:-${APP_DOMAIN}}
-      WEBHOOK_URL: http://php/v1/intake/webhook
-    secrets:
-      - webhook_secret
-    volumes:
-      - maildrop:/maildrop
-    depends_on:
-      clamav:
-        condition: service_started
-      php:
-        condition: service_started
-    healthcheck:
-      test: ["CMD", "node", "src/processorHealthcheck.js"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 75s
-
-  clamav:
-    image: clamav/clamav-debian:1.4
-    profiles:
-      - mail-gateway
-    restart: unless-stopped
-    volumes:
-      - ./clamav/clamd.conf:/etc/clamav/clamd.conf:ro
-      - ./clamav/freshclam.conf:/etc/clamav/freshclam.conf:ro
-      - clamav_data:/var/lib/clamav
-    healthcheck:
-      test: ["CMD", "clamdscan", "--version"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-
-  # -------------- publicly trusted certificate for the mail gateway (opt-in)
-  certbot:
-    image: ghcr.io/dmarcoapp/mail-inbound/certbot:${MAIL_INBOUND_VERSION:-0.4}
-    profiles:
-      - letsencrypt
-    restart: unless-stopped
-    environment:
-      CERT_EMAIL: ${ACME_EMAIL}
-      SMTP_HOSTNAME: ${SMTP_HOSTNAME:-${APP_DOMAIN}}
-    secrets:
-      - cloudflare_api_token
-    volumes:
-      - letsencrypt:/etc/letsencrypt
-      - letsencrypt_lib:/var/lib/letsencrypt
-
-  cert-exporter:
-    image: ghcr.io/dmarcoapp/mail-inbound/cert-exporter:${MAIL_INBOUND_VERSION:-0.4}
-    profiles:
-      - letsencrypt
-    restart: unless-stopped
-    environment:
-      SMTP_HOSTNAME: ${SMTP_HOSTNAME:-${APP_DOMAIN}}
-    depends_on:
-      certbot:
-        condition: service_started
-    volumes:
-      - letsencrypt:/etc/letsencrypt:ro
-      - certs_shared:/certs
-
   # --------------------------------------------------------------- data stores
   database:
     image: postgres:${POSTGRES_VERSION:-16}-alpine
@@ -235,17 +137,6 @@ volumes:
   backend_caddy_data:
   caddy_config:
   caddy_data:
-  certs_shared:
-  clamav_data:
   database_data:
   jwt_keys:
-  letsencrypt:
-  letsencrypt_lib:
-  maildrop:
   valkey_data:
-
-secrets:
-  cloudflare_api_token:
-    file: ./secrets/cloudflare_token.txt
-  webhook_secret:
-    file: ./secrets/webhook_secret.txt

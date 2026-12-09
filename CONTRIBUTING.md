@@ -11,9 +11,6 @@ documentation. The application itself is developed in two repositories:
   report processing
 - [`dmarcoapp/dashboard`](https://github.com/dmarcoapp/dashboard): web UI
 
-The mail gateway, [`dmarcoapp/mail-inbound`](https://github.com/dmarcoapp/mail-inbound),
-is retired and archived, and takes no pull requests.
-
 Open the pull request against the repository that holds the code you are
 changing. **Issues, however, all belong here**, in
 [`dmarcoapp/dmarcoapp`](https://github.com/dmarcoapp/dmarcoapp/issues), so

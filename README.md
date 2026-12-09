@@ -58,8 +58,7 @@ mailbox -> IMAP -> worker -> PostgreSQL -> dashboard
 ```
 
 The worker reads each mailbox every 15 minutes by default and stores the
-reports. Reports can also be uploaded through the API. Installs on the retired
-[mail gateway](#mail-gateway) keep it until they move to a mailbox.
+reports. Reports can also be uploaded through the API.
 
 One `docker compose` stack runs all of it:
 
@@ -69,7 +68,6 @@ One `docker compose` stack runs all of it:
 | `dashboard` | The web UI |
 | `php`, `worker` | API, mailbox reading, and background report processing |
 | `database`, `valkey` | Storage, and the cache and work queues |
-| `postfix`, `processor`, `clamav` | The retired mail gateway, only with the `mail-gateway` profile |
 
 ## Requirements
 
@@ -128,9 +126,6 @@ The dashboard needs one record:
 | Type | Name | Value |
 | --- | --- | --- |
 | `A` | `dmarc.example.com` | your server's IPv4 address |
-
-The retired mail gateway needs a few more, listed under
-[Mail gateway](#mail-gateway).
 
 ## Point a domain at DMARCo
 
@@ -194,8 +189,8 @@ runs out. A `ruf` address on another domain needs the same
 
 ## Report intake
 
-Mailboxes, API keys, and the gateway's settings are on the Platform page, under
-Report Intake. Any of them can carry reports for any domain.
+Mailboxes and API keys are on the Platform page, under Report Intake. Any of
+them can carry reports for any domain.
 
 ### Mailboxes over IMAP
 
@@ -243,111 +238,6 @@ curl --fail -X POST \
 Each IP address may send 600 requests an hour. Keys are stored hashed, so a
 lost key is replaced, not recovered.
 
-### Mail gateway
-
-The older way in, now retired: Postfix on port `25`, a ClamAV scan, and a
-signed webhook to the backend. New installs cannot pick it. Existing ones keep
-it through the `mail-gateway` profile, on its last release, `0.4`, which gets
-no more updates, security fixes included. A later release removes it, so move
-to a mailbox before then.
-
-<details>
-<summary>Moving to a mailbox, and running the gateway until then</summary>
-
-#### Moving to a mailbox
-
-1. Add the mailbox on the Platform page, under Report Intake, and test it. The
-   mailbox can sit on any domain you can add DNS records to.
-2. In each watched domain's DMARC record, replace the gateway's address in
-   `rua` with the mailbox's, and add the
-   [`_report._dmarc` record](#the-_report_dmarc-record) where the mailbox is on
-   another domain. To keep the addresses as they are instead, point the `MX`
-   record of `MAIL_GATEWAY_DOMAIN` at a mail provider that delivers that
-   domain's mail into the mailbox.
-3. Keep the gateway running for a few days. Providers send reports once a day,
-   and some still use the old record for a while. Once
-   `docker compose logs processor` shows no new `accepted message` lines,
-   switch it off.
-
-To switch the gateway off, take `mail-gateway` out of `COMPOSE_PROFILES`, then
-remove its containers, which Compose otherwise leaves running:
-
-```bash
-docker compose --profile mail-gateway rm --stop --force postfix processor clamav
-```
-
-Also remove the webhook secret on the Platform page.
-
-#### How the gateway is set up
-
-The gateway's domain and hostname are `MAIL_GATEWAY_DOMAIN` and `SMTP_HOSTNAME`
-in `.env`. It signs each report with the webhook secret in
-`secrets/webhook_secret.txt`, which has to match the one on the Platform page.
-The file is `0644`, because the gateway reads it as a user that is not you, and
-the `secrets/` directory is `0700`, which keeps other users on the host out.
-
-It needs these DNS records, with `MAIL_GATEWAY_DOMAIN` and `SMTP_HOSTNAME` both
-`dmarc.example.com`:
-
-| Type | Name | Value |
-| --- | --- | --- |
-| `MX` | `dmarc.example.com` | `10 dmarc.example.com.` |
-| `TXT` | `*._report._dmarc.dmarc.example.com` | `v=DMARC1` |
-
-The gateway accepts DMARC reports only, so anything else sent to
-`MAIL_GATEWAY_DOMAIN` is rejected. If `SMTP_HOSTNAME` differs from
-`APP_DOMAIN`, it needs an `A` record as well.
-
-#### Turning off virus scanning
-
-`CLAMAV_SCAN_ENABLED=false` skips the scan but keeps the scanner running, and
-ClamAV holds its signature database in memory either way. To drop the container
-as well on a small server, create `compose.override.yaml` next to
-`compose.yaml`:
-
-```yaml
-services:
-  processor:
-    depends_on: !reset null
-  clamav:
-    profiles: !override ["disabled"]
-```
-
-`!override` needs Docker Compose 2.24 or newer. Then set
-`CLAMAV_SCAN_ENABLED=false` in `.env` and remove the `clamav` container as
-above. Attachments are still size-checked, extension-checked, and
-schema-validated, but no longer scanned for malware.
-
-#### A publicly trusted certificate for the gateway
-
-By default Postfix presents a self-signed certificate. Sending servers use
-opportunistic TLS, so they accept it, and report email is not secret. If you
-would rather serve a real certificate, and your DNS is on Cloudflare, put an
-API token that can edit DNS records for `SMTP_HOSTNAME` in
-`secrets/cloudflare_token.txt`, with the same mode as the webhook secret, then
-set in `.env`:
-
-```bash
-COMPOSE_PROFILES=mail-gateway,letsencrypt
-SMTP_TLS_MODE=real
-```
-
-Run `docker compose up -d` to apply it. With a certificate from elsewhere, set
-`SMTP_TLS_MODE=external` and mount the chain file, which must hold the private
-key followed by the full certificate chain, using a `compose.override.yaml`:
-
-```yaml
-services:
-  postfix:
-    volumes:
-      - /etc/ssl/mx/chain.pem:/certs/smtp.pem:ro
-```
-
-Use `SMTP_TLS_CHAIN_FILE` in `.env` if you would rather mount it elsewhere.
-Postfix reads the file at startup, so restart it after a renewal.
-
-</details>
-
 ## Configuration
 
 `.env` holds the infrastructure. After a change, run `docker compose up -d`.
@@ -359,14 +249,11 @@ Postfix reads the file at startup, so restart it after a renewal.
 | `CORS_ALLOW_ORIGIN` | Browser origins allowed to call the API, as a regular expression |
 | `CADDY_SITE_SCHEME` | How Caddy listens, `http` when something else terminates TLS |
 | `APP_ENCRYPTION_KEY` | Encrypts the passwords and secrets kept in the database |
-| `COMPOSE_PROFILES` | `mail-gateway` to keep the retired mail gateway running |
-| `MAIL_GATEWAY_DOMAIN`, `SMTP_HOSTNAME`, `SMTP_TLS_MODE`, `CLAMAV_SCAN_ENABLED` | The mail gateway's domain, hostname, certificate, and virus scanning |
 | `BACKEND_VERSION`, `DASHBOARD_VERSION` | Image tags, pin both to the same minor release for reproducible upgrades |
-| `MAIL_INBOUND_VERSION` | The mail gateway's image tag, `0.4`, its last release |
 
 Everything else is set on the Platform page and kept in the database:
 retention, IP lookups, the update check, the time zone, outgoing email,
-mailboxes, API keys, the webhook, and notification channels. The time zone only
+mailboxes, API keys, and notification channels. The time zone only
 affects how dates are shown. To set it from the server:
 
 ```bash
@@ -505,8 +392,6 @@ allowlist or Cloudflare Access, has to let apps reach those paths,
 `/api/v1/mcp`, `/api/v1/oauth/register`, and `/api/v1/oauth/token`. The rest
 can stay behind it.
 
-The mail gateway's port `25` still has to reach the server directly.
-
 ## Running it
 
 ```bash
@@ -540,8 +425,13 @@ Upgrading soon after each release is the easiest way.
 To decide when new versions land, pin `BACKEND_VERSION` and `DASHBOARD_VERSION`
 in `.env`. A backend and a dashboard of the same minor release work together:
 `0.7` with `0.7.1`, but not `0.7` with `0.8`. The installer offers to align
-the two pins, and moves `MAIL_INBOUND_VERSION` to `0.4`, the gateway's last
-release, when it is empty, `latest`, or below `0.4`.
+the two pins.
+
+The mail gateway, retired in 0.6, is gone. An install that still receives its
+reports through it does not upgrade: the installer stops before changing
+anything and lists the steps to move to a mailbox first. Once the gateway is
+off, the installer removes its containers and settings, and prints the command
+that deletes its data.
 
 #### From 0.11
 
@@ -620,19 +510,19 @@ From 0.6, Valkey keeps the cache and the work queues, in place of Redis and
 RabbitMQ. Run the installer as above. Before the new version starts, it:
 
 - Offers to raise `BACKEND_VERSION` to 0.6 when it is pinned below
-- Stops the API and the mail gateway, lets the previous worker finish what is
-  queued in RabbitMQ, then removes RabbitMQ and `RABBITMQ_PASSWORD` from `.env`
+- Stops the API, lets the previous worker finish what is queued in RabbitMQ,
+  then removes RabbitMQ and `RABBITMQ_PASSWORD` from `.env`
 
 Mail that arrives in the meantime is retried by the servers sending it, and
 mailboxes keep their reports until they are read. The data RabbitMQ and Redis
 kept stays in their volumes, and the installer prints the command that deletes
 it.
 
-By hand, first let the previous version finish its queued work. Stop the API
-and the gateway, and wait for the queue to empty:
+By hand, first let the previous version finish its queued work. Stop the API,
+and wait for the queue to empty:
 
 ```bash
-docker compose stop php postfix processor
+docker compose stop php
 docker compose exec rabbitmq rabbitmqctl list_queues name messages
 ```
 
@@ -655,9 +545,8 @@ docker volume rm dmarco_rabbitmq_data dmarco_redis_data
 #### From 0.4 or earlier
 
 From 0.5, outgoing email, report retention, IP lookups, the report domain, and
-the webhook secret live in the database, the mail gateway runs only with the
-`mail-gateway` profile, and DMARCo serves one account. Run the installer again
-in the install directory and keep the existing `.env`:
+the webhook secret live in the database, and DMARCo serves one account. Run
+the installer again in the install directory and keep the existing `.env`:
 
 ```bash
 cd dmarco
@@ -665,6 +554,8 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/dmarcoapp/dmarcoapp/main
 ```
 
 It takes the install through the steps of 0.6 [from 0.5](#from-05) as well.
+An install from 0.4 that still runs the mail gateway stops first, as
+[Upgrading](#upgrading) describes.
 Before the new version starts, it also:
 
 - Lets the previous version process the reports still queued for MinIO, on an
@@ -673,12 +564,11 @@ Before the new version starts, it also:
 - Stops when the database holds more than one account, lists them, and prints
   the command that deletes one with the previous version
 
-Then it saves the old `.env` next to it, adds `APP_ENCRYPTION_KEY`, keeps the
-mail gateway on, starts the new version, and removes the lines whose settings
-the database took over. `REPORT_DOMAIN` becomes `MAIL_GATEWAY_DOMAIN`, which the
-gateway still reads. Delete the saved copy once everything works, because it
-holds those settings, passwords among them. The installer can be run again at
-any point, and does each step only once.
+Then it saves the old `.env` next to it, adds `APP_ENCRYPTION_KEY`, starts the
+new version, and removes the lines whose settings the database took over.
+Delete the saved copy once everything works, because it holds those settings,
+passwords among them. The installer can be run again at any point, and does
+each step only once.
 
 By hand, empty the queues first, as [from 0.5](#from-05) describes. Up to 0.3,
 a report went to a MinIO object store first, and the message queued for the
@@ -688,15 +578,13 @@ from `.env`, and add:
 
 ```bash
 APP_ENCRYPTION_KEY=<the output of openssl rand -hex 32>
-COMPOSE_PROFILES=mail-gateway
 ```
 
 Then pull and start as above. The backend takes the settings over on its first
 start with the key, and the Platform page lists the lines of `.env` that can go.
-Once `REPORT_DOMAIN` is gone, set `MAIL_GATEWAY_DOMAIN` to its value. Until
-there is a key, the backend keeps reading those lines, as 0.4 did, and offers no
-mailboxes or API keys. Once everything works, remove what the older releases
-left behind:
+Until there is a key, the backend keeps reading those lines, as 0.4 did, and
+offers no mailboxes or API keys. Once everything works, remove what the older
+releases left behind:
 
 ```bash
 docker volume rm dmarco_rabbitmq_data dmarco_redis_data dmarco_minio_data
@@ -713,7 +601,7 @@ The database is the part you cannot rebuild:
 docker compose exec -T database pg_dump -U dmarco dmarco | gzip > dmarco-$(date +%F).sql.gz
 ```
 
-Keep `.env` and `secrets/` with it: restoring needs both, and
+Keep `.env` with it: restoring needs both, and
 `APP_ENCRYPTION_KEY` decrypts the passwords in the dump. To restore into an
 empty stack:
 
@@ -734,21 +622,6 @@ dig +short TXT '*._report._dmarc.example.com'
 ```
 
 It should print `"v=DMARC1"`.
-
-**No reports arrive at the mail gateway.** Check the same record on
-`MAIL_GATEWAY_DOMAIN`. Then check from another machine that port `25` is open,
-because providers often block it: `nc -vz dmarc.example.com 25`. The rest is in
-`docker compose logs postfix processor`.
-
-**The gateway's reports stopped after a configuration change.** The processor
-keeps every report the backend refuses, for example because the webhook secret
-on the Platform page differs from `secrets/webhook_secret.txt`, and every report
-that still fails after about five days. `docker compose logs processor` names
-the cause. Fix it, then send the kept reports again:
-
-```bash
-docker compose exec processor npm run replay-dead-letter
-```
 
 **No notification emails arrive.** Send a test email from the Platform page,
 which shows the mail server's answer. Then check that the Email channel is on
@@ -789,7 +662,6 @@ The installer and the Compose stack, which runs the published images of:
 
 - [`dmarcoapp/dashboard`](https://github.com/dmarcoapp/dashboard): the web UI
 - [`dmarcoapp/backend`](https://github.com/dmarcoapp/backend): API, workers, mailbox reading, and report processing
-- [`dmarcoapp/mail-inbound`](https://github.com/dmarcoapp/mail-inbound): the mail gateway, retired
 
 ## License
 

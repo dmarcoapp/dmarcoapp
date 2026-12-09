@@ -1,16 +1,12 @@
 # Security Policy
 
-DMARCo receives email from the public internet and stores report data on your
+DMARCo processes email from the public internet and stores report data on your
 own server, so security reports come before everything else.
 
 ## Supported versions
 
 Only the latest release is supported. Fixes land on `main` and go out in the
 next release; there are no backports to older tags.
-
-The mail gateway is retired. Its last release is `0.4`, and it gets no more
-fixes, security fixes included. Report a vulnerability in it all the same, so
-that the installs still running it can be told to switch it off.
 
 ## Reporting a vulnerability
 
@@ -19,8 +15,8 @@ a discussion.
 
 Report it privately through GitHub:
 [Report a vulnerability](https://github.com/dmarcoapp/dmarcoapp/security/advisories/new).
-This works for every part of DMARCo: the installer, the backend, the dashboard,
-and the mail gateway. Report it here even if the bug lives in one of the
+This works for every part of DMARCo: the installer, the backend, and the
+dashboard. Report it here even if the bug lives in one of the
 component repositories.
 
 Helpful details:
@@ -39,7 +35,7 @@ anonymous.
 In scope: anything that lets someone read report data or settings without
 signing in, bypass authentication or two-factor authentication, recover the
 stored mailbox passwords or API keys, inject or escalate through a report, from
-a mailbox, an upload, or the mail gateway, reach the host from a container, or
+a mailbox or an upload, reach the host from a container, or
 forge a webhook.
 
 Out of scope: findings that require an already-compromised server, missing

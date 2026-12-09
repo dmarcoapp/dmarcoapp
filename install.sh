@@ -24,12 +24,7 @@ set -euo pipefail
 REPO="${DMARCO_REPO:-dmarcoapp/dmarcoapp}"
 REF="${DMARCO_REF:-main}"
 RAW_BASE="${DMARCO_RAW_BASE:-https://raw.githubusercontent.com/${REPO}/${REF}}"
-# The ClamAV files of the retired mail gateway are not among them: no new
-# install gets the gateway, and the installs that run it keep their own copies.
 STACK_FILES=(compose.yaml Caddyfile .env.example install.sh)
-
-# The last release of the retired mail gateway.
-GATEWAY_VERSION=0.4
 
 # The settings 0.4 kept in .env, which live in the database from 0.5 on.
 LEGACY_SETTINGS=(REPORT_DOMAIN WEBHOOK_SECRET MAILER_DSN APP_EMAIL_SENDER_ADDRESS
@@ -149,18 +144,6 @@ generate_encryption_key() {
 regex_escape() {
     # shellcheck disable=SC2016  # the sed expression is intentionally literal
     printf '%s' "$1" | sed -e 's/[.[\*^$()+?{}|\\]/\\&/g'
-}
-
-# Looks up existing MX records, so the installer can warn before a domain that
-# already receives email is pointed at the mail gateway.
-existing_mx() {
-    local domain="$1"
-    # No records is the normal case, so never fail the caller.
-    if command -v dig > /dev/null 2>&1; then
-        dig +short +timeout=3 MX "$domain" 2> /dev/null | grep -v '^$' | head -n 3 || true
-    elif command -v host > /dev/null 2>&1; then
-        host -t MX -W 3 "$domain" 2> /dev/null | grep 'mail is handled by' | head -n 3 || true
-    fi
 }
 
 # Writes next to the target and renames, so a failed download leaves the old
@@ -408,60 +391,41 @@ add_profile() {
 
 # ------------------------------------------------------------ configuration
 
-# Which ways in the reports take. Any combination works, side by side. The
-# mail gateway is retired: only an install that already runs it, and whose
-# configuration is being overwritten, may keep it.
+# Which ways in the reports take. Either works, or both side by side.
 choose_intake() {
-    local choice token valid retired default=1 answers='1, 2'
-    INTAKE_IMAP=''; INTAKE_API=''; INTAKE_GATEWAY=''
-    if [ -n "${GATEWAY_IN_USE:-}" ]; then
-        default=3; answers='1, 2, 3'
-    fi
+    local choice token valid
+    INTAKE_IMAP=''; INTAKE_API=''
 
     if [ -z "${DMARCO_INTAKE:-}" ]; then
         printf '\n%sHow should DMARC reports reach DMARCo?%s\n\n' "$C_BOLD" "$C_RESET"
         printf '  1  From a mailbox you already have, read over IMAP\n'
         printf '  2  Uploaded through the API, with a key\n'
-        if [ -n "${GATEWAY_IN_USE:-}" ]; then
-            printf '  3  By the mail gateway on port 25, as this install does now. It is\n'
-            printf '     retired and gets no more updates, so plan the move to a mailbox.\n'
-        fi
         printf '\n'
     fi
 
     while true; do
         choice="${DMARCO_INTAKE:-}"
-        ask choice "Pick one or more, such as 1 or 1,2" "$default"
-        valid=1; retired=''
+        ask choice "Pick one or more, such as 1 or 1,2" 1
+        valid=1
         for token in ${choice//,/ }; do
             case "$token" in
                 1 | imap) INTAKE_IMAP=1 ;;
                 2 | api) INTAKE_API=1 ;;
-                3 | gateway)
-                    if [ -n "${GATEWAY_IN_USE:-}" ]; then
-                        INTAKE_GATEWAY=1
-                    elif [ -n "${DMARCO_INTAKE:-}" ]; then
-                        die "The mail gateway is retired, and new installs cannot use it. Read reports from a mailbox instead, with DMARCO_INTAKE=imap."
-                    else
-                        warn "The mail gateway is retired, and new installs cannot use it. Read reports from a mailbox instead."
-                        valid=''; retired=1
-                    fi
-                    ;;
                 *) valid='' ;;
             esac
         done
-        if [ -n "$valid" ] && [ -n "${INTAKE_IMAP}${INTAKE_API}${INTAKE_GATEWAY}" ]; then
+        if [ -n "$valid" ] && [ -n "${INTAKE_IMAP}${INTAKE_API}" ]; then
             return 0
         fi
         [ -z "${DMARCO_INTAKE:-}" ] || die "DMARCO_INTAKE takes imap and api, separated by a comma."
-        [ -n "$retired" ] || warn "Answer with ${answers}, or several of them separated by commas."
-        INTAKE_IMAP=''; INTAKE_API=''; INTAKE_GATEWAY=''
+        warn "Answer with 1, 2, or both separated by a comma."
+        INTAKE_IMAP=''; INTAKE_API=''
     done
 }
 
-# Whether the install in INSTALL_DIR receives its reports through the mail
-# gateway: its profile is on, or the .env is from 0.4 or earlier, when the
-# gateway was the only way in.
+# Whether the install in INSTALL_DIR still receives its reports through the
+# mail gateway, which the recipe no longer has: its profile is on, or the .env
+# is from 0.4 or earlier, when the gateway was the only way in.
 gateway_in_use() {
     [ -f "${INSTALL_DIR}/.env" ] || return 1
     case ",$(env_file_value COMPOSE_PROFILES)," in
@@ -561,34 +525,6 @@ collect_timezone() {
     done
 }
 
-collect_gateway() {
-    printf '\n%sThe mail gateway runs Postfix on port 25, for a domain whose MX record points\nhere, and scans each report with ClamAV, which needs about 1.5 GB of memory.%s\n\n' "$C_DIM" "$C_RESET"
-
-    local previous
-    previous="$(env_file_value MAIL_GATEWAY_DOMAIN)"
-    ask MAIL_GATEWAY_DOMAIN "Domain your DMARC reports are sent to, which must not receive other email" "${previous:-${REPORT_DOMAIN:-$APP_DOMAIN}}"
-    check_gateway_domain
-    ask SMTP_HOSTNAME "Public hostname of the mail gateway" "$APP_DOMAIN"
-    if port_in_use 25; then
-        warn "Port 25 is already in use. The mail gateway needs it and will fail to start until it is free."
-    fi
-    WEBHOOK_SECRET="${WEBHOOK_SECRET:-$(generate_secret)}"
-}
-
-check_gateway_domain() {
-    local mx=''
-    mx="$(existing_mx "$MAIL_GATEWAY_DOMAIN")" || true
-    [ -n "$mx" ] || return 0
-
-    warn "${MAIL_GATEWAY_DOMAIN} already has MX records:"
-    printf '%s\n' "$mx" | sed 's/^/       /' >&2
-    warn "The gateway replaces them and accepts only DMARC reports, so any other email sent to ${MAIL_GATEWAY_DOMAIN} would be lost."
-    warn "Use a dedicated domain or subdomain instead, such as dmarc.${MAIL_GATEWAY_DOMAIN}."
-
-    confirm "Use ${MAIL_GATEWAY_DOMAIN} anyway?" ||
-        die "Run the installer again with a domain that does not receive other email."
-}
-
 collect_configuration() {
     info "Configuration"
     printf '%sDMARCo needs a domain that points to this server.%s\n\n' "$C_DIM" "$C_RESET"
@@ -598,7 +534,6 @@ collect_configuration() {
 
     choose_intake
     [ -z "$INTAKE_IMAP" ] || collect_mailbox
-    [ -z "$INTAKE_GATEWAY" ] || collect_gateway
     collect_timezone
 
     printf '\n%sOutgoing email, notification channels, report retention, IP lookups, and the\ntime zone are set on the Platform page of the dashboard once it runs.%s\n' "$C_DIM" "$C_RESET"
@@ -619,13 +554,8 @@ collect_configuration() {
 # breaks either. The settings 0.4 kept in .env are read as well, so they reach
 # the database instead of being lost with the old file.
 keep_existing_secrets() {
-    local stored=''
-    if load_env_values APP_SECRET APP_ENCRYPTION_KEY WEBHOOK_SECRET POSTGRES_PASSWORD; then
+    if load_env_values APP_SECRET APP_ENCRYPTION_KEY POSTGRES_PASSWORD; then
         info "Keeping the secrets from the existing .env, which its data depends on"
-    fi
-    if [ -z "${WEBHOOK_SECRET:-}" ] && [ -f "${INSTALL_DIR}/secrets/webhook_secret.txt" ]; then
-        stored="$(head -n 1 "${INSTALL_DIR}/secrets/webhook_secret.txt")"
-        [ "$stored" = unused ] || WEBHOOK_SECRET="$stored"
     fi
     load_env_values REPORT_DOMAIN MAILER_DSN APP_EMAIL_SENDER_ADDRESS \
         APP_REPORT_RETENTION_DAYS APP_IP_LOOKUP_ENABLED || true
@@ -635,7 +565,7 @@ keep_existing_secrets() {
 # prints the domains, and the password has to match what the database has. The
 # rest of the file is Compose's business, and Compose reads it.
 load_existing_configuration() {
-    load_env_values APP_DOMAIN APP_SCHEME REPORT_DOMAIN MAIL_GATEWAY_DOMAIN SMTP_HOSTNAME \
+    load_env_values APP_DOMAIN APP_SCHEME REPORT_DOMAIN \
         COMPOSE_PROFILES APP_ENCRYPTION_KEY POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB \
         BACKEND_VERSION DASHBOARD_VERSION || true
 }
@@ -656,21 +586,60 @@ settings over when DMARCo starts, and the lines they came from are removed."
     ok "APP_ENCRYPTION_KEY, saved in .env. Keep a copy with your backups."
 }
 
-# Every install before 0.5 received its reports through the mail gateway,
-# which runs only with the mail-gateway profile now.
-keep_gateway_running() {
-    has_profile mail-gateway && return 0
-    env_file_has REPORT_DOMAIN || return 0
+# The mail gateway, retired in 0.6, is gone from the recipe. An install that
+# still receives its reports through it stops before anything changes, because
+# upgrading would leave those reports nowhere to arrive.
+check_gateway_removed() {
+    gateway_in_use || return 0
 
-    info "Keeping the mail gateway running"
-    note "This install receives its reports through the mail gateway, which now runs only
-with mail-gateway in COMPOSE_PROFILES. It stays on for now, but it is retired and
-gets no more updates. Mailboxes read over IMAP replace it: add one on the Platform
-page, and the README says how to move over and switch the gateway off."
-    backup_env
-    add_profile mail-gateway
-    env_set COMPOSE_PROFILES "$COMPOSE_PROFILES"
-    ok "COMPOSE_PROFILES=${COMPOSE_PROFILES}"
+    warn "This install receives its DMARC reports through the mail gateway, which DMARCo no longer has."
+    warn "Before upgrading, move the reports to a mailbox and switch the gateway off, with the version you run now:"
+    printf '       1. Add a mailbox on the Platform page, and point each domain'"'"'s DMARC record at it.\n' >&2
+    printf '       2. Wait a few days, until the gateway receives no more reports.\n' >&2
+    printf '       3. Take mail-gateway out of COMPOSE_PROFILES in %s/.env.\n' "$INSTALL_DIR" >&2
+    printf '       4. Run the installer again.\n' >&2
+    [ -n "${APP_ENCRYPTION_KEY:-}" ] ||
+        warn "This install is from before 0.5 and has no Platform page: upgrade it one release at a time first."
+    die "Stopped before anything changed."
+}
+
+# What the mail gateway left in .env and secrets/, which nothing reads now.
+# The containers go when the stack starts, as services compose.yaml no longer
+# has.
+remove_gateway_leftovers() {
+    local stale=() key file profiles='' profile
+
+    for key in MAIL_GATEWAY_DOMAIN SMTP_HOSTNAME SMTP_TLS_MODE SMTP_TLS_CHAIN_FILE \
+        CLAMAV_SCAN_ENABLED MAX_MESSAGE_BYTES SELF_SIGNED_CERT_DAYS MAIL_INBOUND_VERSION; do
+        env_file_has "$key" && stale+=("$key")
+    done
+    # The letsencrypt profile ran the gateway's certificate renewal.
+    if has_profile letsencrypt; then
+        for profile in ${COMPOSE_PROFILES//,/ }; do
+            [ "$profile" = letsencrypt ] || profiles="${profiles:+${profiles},}${profile}"
+        done
+        COMPOSE_PROFILES="$profiles"
+        if [ -n "$COMPOSE_PROFILES" ]; then
+            backup_env
+            env_set COMPOSE_PROFILES "$COMPOSE_PROFILES"
+        else
+            stale+=(COMPOSE_PROFILES)
+        fi
+    fi
+    if [ "${#stale[@]}" -gt 0 ]; then
+        backup_env
+        env_remove "${stale[@]}"
+        ok "Removed the mail gateway's settings from .env: ${stale[*]}"
+    fi
+
+    # Placeholders the installer wrote. A real secret is the operator's to delete.
+    for file in webhook_secret.txt cloudflare_token.txt; do
+        file="${INSTALL_DIR}/secrets/${file}"
+        if [ -f "$file" ] && [ "$(head -n 1 "$file")" = unused ]; then
+            rm -f "$file"
+        fi
+    done
+    rmdir "${INSTALL_DIR}/secrets" 2> /dev/null || true
 }
 
 # The containers of this install, by Compose service, whatever compose.yaml
@@ -775,23 +744,6 @@ align_pinned_versions() {
     ok "${lower}=${value}"
 }
 
-# The mail gateway is retired, and 0.4 is its last release, the one that
-# posts each report in the webhook. latest names the same images today but
-# would hide that nothing newer comes, and a pin below 0.4 still expects the
-# object storage that 0.5 removed. Other pins are left alone.
-pin_gateway_version() {
-    local value
-    env_file_has MAIL_INBOUND_VERSION || return 0
-    value="$(env_file_value MAIL_INBOUND_VERSION)"
-    if [ -n "$value" ] && [ "$value" != latest ] && ! version_below "$value" 4; then
-        return 0
-    fi
-
-    backup_env
-    env_set MAIL_INBOUND_VERSION "$GATEWAY_VERSION"
-    ok "MAIL_INBOUND_VERSION=${GATEWAY_VERSION}, the mail gateway's last release"
-}
-
 # The messages waiting in the broker of the previous install, or nothing when
 # there is no broker container to ask. A broker that has just started answers
 # before it has loaded its queues, and would count none, so the count waits for
@@ -814,7 +766,7 @@ queued_messages() {
 # which 0.4 dropped. Those reports have to be processed by the version that
 # queued them, before the stack moves on and MinIO goes.
 drain_object_storage_queue() {
-    local broker worker gateway count waited=0
+    local broker worker count waited=0
     [ -n "$(project_container minio)" ] || [ -f "${INSTALL_DIR}/secrets/s3_access_key.txt" ] || return 0
 
     broker="$(project_container rabbitmq)"
@@ -833,11 +785,6 @@ drain_object_storage_queue() {
         return 0
     fi
 
-    # No new mail while the queue empties. Sending servers retry it later.
-    for gateway in postfix processor; do
-        gateway="$(project_container "$gateway")"
-        [ -z "$gateway" ] || docker stop "$gateway" > /dev/null 2>&1 || true
-    done
     worker="$(project_container worker)"
     [ -n "$worker" ] ||
         die "${count} reports are queued for the previous version, and its worker container is gone. Start that version again until they are processed, then run the installer again."
@@ -1028,7 +975,6 @@ check_single_account() {
 prepare_upgrade() {
     raise_pinned_versions
     align_pinned_versions
-    pin_gateway_version
     pull_images
     check_single_account
 }
@@ -1050,10 +996,6 @@ report_existing_data() {
 write_configuration() {
     info "Writing configuration"
 
-    if [ -n "${INTAKE_GATEWAY:-}" ]; then
-        add_profile mail-gateway
-    fi
-
     umask 077
     {
         printf '# Generated by install.sh on %s.\n' "$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
@@ -1067,43 +1009,17 @@ write_configuration() {
         printf 'APP_ENCRYPTION_KEY=%s\n' "$APP_ENCRYPTION_KEY"
         printf 'POSTGRES_PASSWORD=%s\n\n' "$POSTGRES_PASSWORD"
         if [ -n "${COMPOSE_PROFILES:-}" ]; then
-            printf 'COMPOSE_PROFILES=%s\n' "$COMPOSE_PROFILES"
+            printf 'COMPOSE_PROFILES=%s\n\n' "$COMPOSE_PROFILES"
         fi
-        if [ -n "${INTAKE_GATEWAY:-}" ]; then
-            printf 'MAIL_GATEWAY_DOMAIN=%s\n' "$MAIL_GATEWAY_DOMAIN"
-            printf 'SMTP_HOSTNAME=%s\n' "$SMTP_HOSTNAME"
-            printf 'SMTP_TLS_MODE=%s\n' "${SMTP_TLS_MODE:-self-signed}"
-            printf 'CLAMAV_SCAN_ENABLED=%s\n' "${CLAMAV_SCAN_ENABLED:-true}"
-        fi
-        [ -z "${COMPOSE_PROFILES:-}${INTAKE_GATEWAY:-}" ] || printf '\n'
         printf 'BACKEND_VERSION=%s\n' "${BACKEND_VERSION:-latest}"
         printf 'DASHBOARD_VERSION=%s\n' "${DASHBOARD_VERSION:-latest}"
-        if [ -n "${INTAKE_GATEWAY:-}" ]; then
-            printf 'MAIL_INBOUND_VERSION=%s\n' "$GATEWAY_VERSION"
-        fi
     } > "${INSTALL_DIR}/.env"
     chmod 600 "${INSTALL_DIR}/.env"
     ok ".env"
 
-    mkdir -p "${INSTALL_DIR}/secrets"
-    chmod 700 "${INSTALL_DIR}/secrets"
-    if [ -n "${INTAKE_GATEWAY:-}" ]; then
-        printf '%s\n' "$WEBHOOK_SECRET" > "${INSTALL_DIR}/secrets/webhook_secret.txt"
-    elif [ ! -f "${INSTALL_DIR}/secrets/webhook_secret.txt" ]; then
-        # Read by the mail gateway alone, which is off.
-        printf 'unused\n' > "${INSTALL_DIR}/secrets/webhook_secret.txt"
-    fi
     # The credentials of the MinIO store releases before 0.4 ran, which nothing
     # reads any more.
     rm -f "${INSTALL_DIR}/secrets/s3_access_key.txt" "${INSTALL_DIR}/secrets/s3_secret_key.txt"
-    # Only used when SMTP_TLS_MODE=real, see the README.
-    [ -f "${INSTALL_DIR}/secrets/cloudflare_token.txt" ] ||
-        printf 'unused\n' > "${INSTALL_DIR}/secrets/cloudflare_token.txt"
-    # Docker mounts these files into the containers keeping the host's owner and
-    # mode, and the processor runs as an unprivileged user that is not this one.
-    # The 0700 directory is what keeps other users on the host out.
-    chmod 644 "${INSTALL_DIR}"/secrets/*.txt
-    ok "secrets/"
     umask 022
 }
 
@@ -1132,8 +1048,8 @@ sync_credentials() {
 }
 
 # Run once before an upgrade changes anything, and again before the start,
-# when .env may name more images, such as the mail gateway's. The second pull
-# finds the images it already has.
+# when .env may name other images. The second pull finds the images it already
+# has.
 pull_images() {
     if [ -n "${IMAGES_PULLED:-}" ]; then
         info "Pulling the images the configuration added, if any"
@@ -1161,15 +1077,9 @@ start_stack() {
         warn "The database or Valkey did not come up. Check: docker compose logs database valkey"
     fi
 
-    # Compose leaves the containers of a profile that is no longer active
-    # running, so a mail gateway switched off has to be removed by name.
-    if ! has_profile mail-gateway; then
-        compose --profile mail-gateway rm --stop --force postfix processor clamav > /dev/null 2>&1 || true
-    fi
-
     # An install over an earlier one also clears out the services the recipe no
-    # longer has, such as the object storage releases before 0.4 ran, and the
-    # RabbitMQ and Redis of releases before 0.6.
+    # longer has, such as the object storage releases before 0.4 ran, the
+    # RabbitMQ and Redis of releases before 0.6, and the retired mail gateway.
     info "Starting DMARCo"
     compose up -d --remove-orphans ||
         die "Could not start the stack. See what went wrong with: cd ${INSTALL_DIR} && docker compose logs"
@@ -1237,8 +1147,7 @@ report_import() {
 # Takes what an .env from 0.4 still holds into the database, which the backend
 # already did when it started, and removes the lines that are taken care of.
 settle_environment() {
-    local result name key value removed=()
-    local file="${INSTALL_DIR}/.env"
+    local result name key removed=()
 
     for key in "${LEGACY_SETTINGS[@]}"; do
         if env_file_has "$key"; then
@@ -1263,36 +1172,11 @@ settle_environment() {
     [ "${#removed[@]}" -gt 0 ] || return 0
 
     backup_env
-    for key in "${removed[@]}"; do
-        case "$key" in
-            REPORT_DOMAIN)
-                # The gateway still needs the domain, under a name the backend
-                # does not read.
-                value="$(env_file_value REPORT_DOMAIN)"
-                if has_profile mail-gateway && ! env_file_has MAIL_GATEWAY_DOMAIN && [ -n "$value" ]; then
-                    env_set MAIL_GATEWAY_DOMAIN "$value"
-                    MAIL_GATEWAY_DOMAIN="$value"
-                fi
-                ;;
-            WEBHOOK_SECRET)
-                # The backend now has the secret from .env, and the gateway
-                # reads it from this file, so the two have to agree.
-                value="$(env_file_value WEBHOOK_SECRET)"
-                if [ -n "$value" ] && [ "$(head -n 1 "${INSTALL_DIR}/secrets/webhook_secret.txt" 2> /dev/null)" != "$value" ]; then
-                    printf '%s\n' "$value" > "${INSTALL_DIR}/secrets/webhook_secret.txt"
-                    RESTART_PROCESSOR=1
-                fi
-                ;;
-        esac
-    done
     env_remove "${removed[@]}"
     ok "Moved into the database and removed from .env: ${removed[*]}"
 
     # The containers still carry the old values until they are recreated.
     compose up -d > /dev/null 2>&1 || warn "Could not restart the stack. Run: cd ${INSTALL_DIR} && docker compose up -d"
-    if [ -n "${RESTART_PROCESSOR:-}" ] && has_profile mail-gateway; then
-        compose restart processor > /dev/null 2>&1 || true
-    fi
 }
 
 # The settings a new install was given, which go into the database the same
@@ -1300,11 +1184,6 @@ settle_environment() {
 import_new_settings() {
     local names=() result
     (
-        if [ -n "${INTAKE_GATEWAY:-}" ]; then
-            export APP_DMARC_AGGREGATE_REPORT_EMAIL_RECEIVER_DOMAIN="$MAIL_GATEWAY_DOMAIN"
-            export APP_INBOUND_REPORT_EMAIL_WEBHOOK_SECRET="$WEBHOOK_SECRET"
-            names+=(APP_DMARC_AGGREGATE_REPORT_EMAIL_RECEIVER_DOMAIN APP_INBOUND_REPORT_EMAIL_WEBHOOK_SECRET)
-        fi
         for name in MAILER_DSN APP_EMAIL_SENDER_ADDRESS APP_REPORT_RETENTION_DAYS APP_IP_LOOKUP_ENABLED; do
             if [ -n "${!name:-}" ]; then
                 export "${name?}"
@@ -1421,9 +1300,7 @@ configure_application() {
 
 print_summary() {
     local scheme="${APP_SCHEME:-https}"
-    local url="${scheme}://${APP_DOMAIN}" step=1 gateway_domain report_domain volume old_volumes
-    gateway_domain="${MAIL_GATEWAY_DOMAIN:-${REPORT_DOMAIN:-$APP_DOMAIN}}"
-    SMTP_HOSTNAME="${SMTP_HOSTNAME:-$APP_DOMAIN}"
+    local url="${scheme}://${APP_DOMAIN}" step=1 report_domain volume old_volumes
 
     if [ -n "${BACKEND_READY:-}" ]; then
         printf '\n%s%sDMARCo is running.%s\n' "$C_GREEN" "$C_BOLD" "$C_RESET"
@@ -1443,19 +1320,6 @@ ${C_BOLD}${step}. DNS records${C_RESET}
 
      ${APP_DOMAIN}.  A    <this server's IPv4 address>
 EOF
-    if has_profile mail-gateway; then
-        printf '     %s.  MX   10 %s.\n' "$gateway_domain" "$SMTP_HOSTNAME"
-        printf '     *._report._dmarc.%s.  TXT  "v=DMARC1"\n' "$gateway_domain"
-        if [ "$SMTP_HOSTNAME" != "$APP_DOMAIN" ]; then
-            printf '     %s.  A    %s\n' "$SMTP_HOSTNAME" "<this server's IPv4 address>"
-        fi
-        cat <<EOF
-
-   For the mail gateway: port 25 must reach this server, and some hosting
-   providers block it until asked. The TXT record lets other domains send
-   their reports to ${gateway_domain}.
-EOF
-    fi
     step=$((step + 1))
 
     cat <<EOF
@@ -1542,6 +1406,20 @@ EOF
 
 ${C_BOLD}RabbitMQ's and Redis's data${C_RESET} is no longer used: Valkey keeps the queues
 and the cache now. Once DMARCo works, delete it with:
+
+   docker volume rm ${old_volumes[*]}
+EOF
+    fi
+
+    old_volumes=()
+    for volume in maildrop clamav_data certs_shared letsencrypt letsencrypt_lib; do
+        volume="${COMPOSE_PROJECT_NAME:-dmarco}_${volume}"
+        docker volume inspect "$volume" > /dev/null 2>&1 && old_volumes+=("$volume")
+    done
+    if [ "${#old_volumes[@]}" -gt 0 ]; then
+        cat <<EOF
+
+${C_BOLD}The mail gateway's data${C_RESET} is no longer used. Delete it with:
 
    docker volume rm ${old_volumes[*]}
 EOF
@@ -1643,15 +1521,19 @@ main() {
             # the MCP endpoint, needs no step: main() downloads it, and
             # recreate_changed_mounts restarts Caddy.
             load_existing_configuration
+            check_gateway_removed
             prepare_upgrade
             drain_object_storage_queue
             drain_message_broker
             ensure_encryption_key
-            keep_gateway_running
+            remove_gateway_leftovers
         else
             confirm "Overwrite the existing configuration?" ||
                 die "Nothing to do."
-            ! gateway_in_use || GATEWAY_IN_USE=1
+            if gateway_in_use; then
+                warn "This install receives its DMARC reports through the mail gateway, which DMARCo no longer has. Reports sent to port 25 stop arriving."
+                confirm "Overwrite it anyway?" || die "Nothing changed."
+            fi
             prepare_upgrade
             drain_object_storage_queue
             drain_message_broker
@@ -1661,6 +1543,7 @@ main() {
             keep_existing_secrets
             collect_configuration
             write_configuration
+            remove_gateway_leftovers
         fi
     else
         report_existing_data

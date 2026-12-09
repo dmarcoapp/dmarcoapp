@@ -55,5 +55,5 @@ body:
       label: Logs
       description: >
         Relevant output of `docker compose logs <service>`, for example caddy,
-        php, worker, postfix or processor.
+        php, or worker.
       render: text

@@ -19,19 +19,9 @@ jobs:
         run: |
           cp .env.example .env
           sed -i 's/=generated/=ci-placeholder-value/' .env
-          mkdir -p secrets
-          for secret in webhook_secret cloudflare_token; do
-            printf 'ci-placeholder\n' > "secrets/${secret}.txt"
-          done
 
       - name: Validate Compose config
         run: docker compose config --quiet
-
-      - name: Validate Compose config with the mail gateway
-        run: COMPOSE_PROFILES=mail-gateway docker compose config --quiet
-
-      - name: Validate Compose config with the mail gateway and its certificate
-        run: COMPOSE_PROFILES=mail-gateway,letsencrypt docker compose config --quiet
 
       - name: Validate the Caddy configuration
         run: |
